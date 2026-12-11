@@ -107,10 +107,17 @@ async function Dashboard() {
             ) : (
               <>for the {safe.days} days left this month.</>
             )}{" "}
-            {safe.committed > 0 && (
+            {safe.limitedBy ? (
               <>
-                <Amount value={safe.committed} tone="muted" className="text-foreground" /> is already set aside for bills before then.
+                Kept low so <span className="text-foreground">{safe.limitedBy.label}</span> on{" "}
+                {formatDay(safe.limitedBy.date, { day: "numeric", month: "short" })} is covered before more money comes in.
               </>
+            ) : (
+              safe.committed > 0 && (
+                <>
+                  <Amount value={safe.committed} tone="muted" className="text-foreground" /> is already set aside for bills before then.
+                </>
+              )
             )}
           </p>
         </Panel>

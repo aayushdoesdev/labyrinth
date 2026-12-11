@@ -65,30 +65,64 @@ export function buildForecast(startBalance: number, today: Day, to: Day, events:
 
 export type SafeToSpend = {
   perDay: number
-  /** Money left after everything committed until the next income arrives. */
+  /** Balance plus everything expected before `until`, minus everything due before it. */
   free: number
+  /** Bills and planned spends due before `until`. */
   committed: number
+  /** Exclusive end of the period: your next payday, or the 1st of next month. */
   until: Day
   days: number
+  /** The next recurring income (salary). One-off incomes never end the period. */
   nextIncome: ForecastEvent | null
+  /** Set when a bill due mid-period, before enough money arrives, is what caps the daily amount. */
+  limitedBy: ForecastEvent | null
 }
 
 /**
- * How much you can spend per day until money next comes in, after
- * setting aside every expense already committed before then.
+ * How much you can spend each day until your next payday (or month end)
+ * without coming up short for anything already due in that time.
+ *
+ * Only a recurring income ends the period: a friend paying back ₹1,000 is money
+ * coming in, not a payday. Money only counts from the day it arrives, so every
+ * bill date is also a checkpoint: the daily amount must leave enough to pay it.
  */
 export function safeToSpend(balance: number, today: Day, events: ForecastEvent[]): SafeToSpend {
   const upcoming = events
     .map((e) => (e.date < today ? { ...e, date: today } : e))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-  const nextIncome = upcoming.find((e) => e.amount > 0 && e.date > today) ?? null
+  const nextIncome = upcoming.find((e) => e.source === "recurring" && e.amount > 0 && e.date > today) ?? null
   const until = nextIncome ? nextIncome.date : addDays(monthEnd(today), 1)
-  const committed = upcoming
-    .filter((e) => e.amount < 0 && e.date < until)
-    .reduce((sum, e) => sum - e.amount, 0)
   const days = Math.max(1, daysBetween(today, until))
-  const free = balance - committed
+  const within = upcoming.filter((e) => e.date < until)
+  const committed = within.filter((e) => e.amount < 0).reduce((sum, e) => sum - e.amount, 0)
+  const free = balance + within.reduce((sum, e) => sum + e.amount, 0)
+
+  // Spending k days' allowance before a bill on day today+k must still leave enough to pay it.
+  let rate = free / days
+  let limitedBy: ForecastEvent | null = null
+  let running = balance
+  for (let i = 0; i < within.length; ) {
+    const date = within[i].date
+    let biggestBill: ForecastEvent | null = null
+    for (; i < within.length && within[i].date === date; i++) {
+      const e = within[i]
+      running += e.amount
+      if (e.amount < 0 && (!biggestBill || e.amount < biggestBill.amount)) biggestBill = e
+    }
+    if (!biggestBill) continue
+    if (running < 0) {
+      rate = 0
+      limitedBy = biggestBill
+      break
+    }
+    const k = daysBetween(today, date)
+    if (k >= 1 && running / k < rate) {
+      rate = running / k
+      limitedBy = biggestBill
+    }
+  }
+
   // Whole rupees: a daily allowance in paise is false precision.
-  const perDay = Math.max(0, Math.floor(free / days / 100) * 100)
-  return { perDay, free, committed, until, days, nextIncome }
+  const perDay = Math.max(0, Math.floor(rate / 100) * 100)
+  return { perDay, free, committed, until, days, nextIncome, limitedBy }
 }

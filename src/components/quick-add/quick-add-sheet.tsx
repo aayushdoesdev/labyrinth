@@ -101,9 +101,17 @@ function EntryForm({
   const [toAccountId, setToAccountId] = useState<number | null>(
     edit?.toAccountId ?? accounts.find((a) => a.kind === "cash" && a.id !== accountId)?.id ?? null
   )
-  const [date, setDate] = useState(edit?.date ?? options.date ?? today)
+  const startsPlanned = (edit?.status ?? options.status) === "planned"
+  // A plan is for later: default it to tomorrow so it doesn't land as "due today" the moment it's saved.
+  const [date, setDate] = useState(edit?.date ?? options.date ?? (startsPlanned ? addDays(today, 1) : today))
   const [note, setNote] = useState(edit?.note ?? "")
-  const [planned, setPlanned] = useState((edit?.status ?? options.status) === "planned")
+  const [planned, setPlannedState] = useState(startsPlanned)
+
+  function setPlanned(on: boolean) {
+    setPlannedState(on)
+    if (on && date <= today) setDate(addDays(today, 1))
+    if (!on && date > today) setDate(today)
+  }
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [pending, startTransition] = useTransition()
   const amountRef = useRef<HTMLInputElement>(null)
@@ -186,6 +194,16 @@ function EntryForm({
     })
   }
 
+  const quickDays = planned
+    ? [
+        { d: addDays(today, 1), label: "Tomorrow" },
+        { d: addDays(today, 7), label: "In a week" },
+      ]
+    : [
+        { d: today, label: "Today" },
+        { d: addDays(today, -1), label: "Yesterday" },
+      ]
+
   const accent = kind === "income" ? "text-credit" : kind === "transfer" ? "text-transfer" : "text-debit"
   const saveLabel = edit ? "Save changes" : planned ? "Add to plan" : kind === "income" ? "Add income" : kind === "transfer" ? "Move money" : "Add expense"
 
@@ -228,13 +246,16 @@ function EntryForm({
           ) : (
             <input
               ref={amountRef}
+              aria-label="Amount in rupees"
               inputMode="decimal"
               autoComplete="off"
               placeholder="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").replace(/(\.\d{2}).+/, "$1"))}
+              // Grow with the number so the ₹ stays right beside it.
+              style={{ width: `${Math.max(1, amount.length) + 0.15}ch` }}
               className={cn(
-                "display-figures w-full max-w-[9ch] bg-transparent text-center text-[3.25rem] leading-none font-semibold outline-none placeholder:opacity-30",
+                "display-figures max-w-[11ch] bg-transparent text-left text-[3.25rem] leading-none font-semibold outline-none placeholder:opacity-30",
                 accent
               )}
             />
@@ -275,10 +296,7 @@ function EntryForm({
 
         <Field label="When">
           <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-            {[
-              { d: today, label: "Today" },
-              { d: addDays(today, -1), label: "Yesterday" },
-            ].map(({ d, label }) => (
+            {quickDays.map(({ d, label }) => (
               <Chip key={label} active={date === d} onClick={() => setDate(d)}>
                 {label}
               </Chip>
@@ -286,11 +304,11 @@ function EntryForm({
             <label
               className={cn(
                 "relative flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-rule px-3.5 text-sm focus-within:ring-2 focus-within:ring-ring",
-                date !== today && date !== addDays(today, -1) && "border-transparent bg-foreground text-background"
+                !quickDays.some((q) => q.d === date) && "border-transparent bg-foreground text-background"
               )}
             >
               <CalendarBlankIcon className="size-4" />
-              {date !== today && date !== addDays(today, -1) ? formatDay(date, { day: "numeric", month: "short", year: "numeric" }) : "Pick a day"}
+              {!quickDays.some((q) => q.d === date) ? formatDay(date, { day: "numeric", month: "short", year: "numeric" }) : "Pick a day"}
               <input
                 type="date"
                 value={date}
@@ -307,7 +325,7 @@ function EntryForm({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={200}
-            placeholder={kind === "income" ? "e.g. December salary" : kind === "transfer" ? "e.g. ATM withdrawal" : "e.g. Swiggy, auto to office"}
+            placeholder={planned && kind === "income" ? "e.g. Rahul paying me back" : planned ? "e.g. New phone" : kind === "income" ? "e.g. December salary" : kind === "transfer" ? "e.g. ATM withdrawal" : "e.g. Swiggy, auto to office"}
             className="h-10 w-full border-b border-input bg-transparent text-base outline-none placeholder:text-pencil/60 focus:border-credit md:text-sm"
           />
         </Field>
