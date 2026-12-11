@@ -2,6 +2,7 @@ import Link from "next/link"
 import { daysInMonth, weekdayMon0 } from "@/lib/dates"
 import { formatCompactINR } from "@/lib/money"
 import { cn } from "@/lib/utils"
+import { Masked } from "@/components/kit"
 
 export type DayFlow = { income: number; expense: number }
 export type DayPlan = { income: number; expense: number; count: number }
@@ -74,12 +75,12 @@ export function MonthGrid({
                 </span>
                 {full ? (
                   <span className="mt-auto hidden flex-col items-end gap-0.5 text-right sm:flex">
-                    {p?.income ? <span className="figures text-[11px] text-credit">+{formatCompactINR(p.income).slice(1)}</span> : null}
-                    {p?.expense ? <span className="figures text-[11px] text-foreground">{formatCompactINR(p.expense).slice(1)}</span> : null}
+                    {p?.income ? <span className="figures text-[11px] text-credit">+<Masked mask="••">{formatCompactINR(p.income).slice(1)}</Masked></span> : null}
+                    {p?.expense ? <span className="figures text-[11px] text-foreground"><Masked mask="••">{formatCompactINR(p.expense).slice(1)}</Masked></span> : null}
                     {u ? (
                       <span className="figures rounded-sm border border-dashed border-pencil/60 px-1 text-[11px] text-pencil">
                         {u.income > u.expense ? "+" : ""}
-                        {formatCompactINR(u.income > u.expense ? u.income : u.expense).slice(1)}
+                        <Masked mask="••">{formatCompactINR(u.income > u.expense ? u.income : u.expense).slice(1)}</Masked>
                       </span>
                     ) : null}
                   </span>

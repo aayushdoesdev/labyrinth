@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next"
 import { Bricolage_Grotesque, JetBrains_Mono } from "next/font/google"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { hideAmountsBootScript } from "@/components/hide-amounts"
 import "./globals.css"
 
 const display = Bricolage_Grotesque({
@@ -31,6 +32,9 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en-IN" suppressHydrationWarning className={`dark ${display.variable} ${figures.variable} h-full antialiased`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: hideAmountsBootScript }} />
+      </head>
       <body className="min-h-full" suppressHydrationWarning>
         <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
         <Toaster position="top-center" />

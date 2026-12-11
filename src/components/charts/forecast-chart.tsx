@@ -1,5 +1,6 @@
 "use client"
 
+import { Masked } from "@/components/kit"
 import { Area, AreaChart, CartesianGrid, ReferenceDot, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts"
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart"
 import { formatDay } from "@/lib/dates"
@@ -60,7 +61,7 @@ export function ForecastChart({
           axisLine={false}
           width={56}
           tickFormatter={(v: number) => formatCompactINR(v)}
-          className="figures"
+          className="figures money-axis"
         />
         {(dipsBelowZero || !compact) && min < 0 && <ReferenceLine y={0} stroke={CHART.out} strokeDasharray="4 4" />}
         {monthEnd && (
@@ -102,13 +103,13 @@ function ForecastTooltip({ active, payload }: { active?: boolean; payload?: { pa
   return (
     <div className="min-w-44 rounded-md border border-rule bg-popover px-3 py-2 text-[13px] shadow-xl shadow-black/40">
       <p className="text-pencil">{formatDay(p.date, { weekday: "short", day: "numeric", month: "short" })}</p>
-      <p className="figures mt-0.5 text-base font-medium text-foreground">{formatINR(p.balance)}</p>
+      <p className="figures mt-0.5 text-base font-medium text-foreground"><Masked>{formatINR(p.balance)}</Masked></p>
       {p.events.length > 0 && (
         <ul className="mt-1.5 space-y-0.5 border-t border-rule pt-1.5">
           {p.events.slice(0, 5).map((e, i) => (
             <li key={i} className="flex justify-between gap-4">
               <span className="truncate text-pencil">{e.label}</span>
-              <span className="figures text-foreground">{formatINR(e.amount, { sign: true })}</span>
+              <span className="figures text-foreground"><Masked>{formatINR(e.amount, { sign: true })}</Masked></span>
             </li>
           ))}
           {p.events.length > 5 && <li className="text-pencil">and {p.events.length - 5} more</li>}

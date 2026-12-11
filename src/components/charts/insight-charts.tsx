@@ -1,5 +1,6 @@
 "use client"
 
+import { Masked } from "@/components/kit"
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts"
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart"
 import { formatMonth } from "@/lib/dates"
@@ -35,7 +36,7 @@ function TipShell({ title, rows }: { title: string; rows: { label: string; value
             {r.color && <span className="size-2 rounded-[2px]" style={{ background: r.color }} />}
             {r.label}
           </span>
-          <span className="figures text-foreground">{r.value}</span>
+          <span className="figures text-foreground">{r.value.includes("₹") ? <Masked>{r.value}</Masked> : r.value}</span>
         </p>
       ))}
     </div>
@@ -54,7 +55,7 @@ export function InOutChart({ data }: { data: { month: string; income: number; ex
         <BarChart data={data} barGap={2} barCategoryGap="22%" margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--rule)" strokeOpacity={0.6} />
           <XAxis dataKey="month" {...axis} tickMargin={8} tickFormatter={(m: string) => formatMonth(m, false).split(" ")[0]} />
-          <YAxis {...axis} width={52} tickFormatter={(v: number) => formatCompactINR(v)} />
+          <YAxis {...axis} className="figures money-axis" width={52} tickFormatter={(v: number) => formatCompactINR(v)} />
           <Tooltip
             cursor={{ fill: "var(--secondary)", opacity: 0.6 }}
             content={({ active, payload }) =>
@@ -98,7 +99,7 @@ export function PaceChart({
         <LineChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--rule)" strokeOpacity={0.6} />
           <XAxis dataKey="day" {...axis} tickMargin={8} interval="preserveStartEnd" minTickGap={24} />
-          <YAxis {...axis} width={52} tickFormatter={(v: number) => formatCompactINR(v)} />
+          <YAxis {...axis} className="figures money-axis" width={52} tickFormatter={(v: number) => formatCompactINR(v)} />
           <Tooltip
             cursor={{ stroke: "var(--pencil)", strokeWidth: 1 }}
             content={({ active, payload }) =>

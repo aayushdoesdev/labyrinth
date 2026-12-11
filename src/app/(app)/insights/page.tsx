@@ -3,7 +3,7 @@ import { Suspense } from "react"
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react/ssr"
 import { InOutChart, PaceChart, SavingsChart } from "@/components/charts/insight-charts"
 import { CHART } from "@/components/charts/palette"
-import { Amount, CategoryBadge, EmptyState, PageHeader, Panel, PanelHeader } from "@/components/kit"
+import { Amount, CategoryBadge, EmptyState, Masked, PageHeader, Panel, PanelHeader } from "@/components/kit"
 import { Skeleton } from "@/components/ui/skeleton"
 import { daysInMonth, formatMonth, isDay, monthKey, shiftMonth } from "@/lib/dates"
 import { getCategories, getHistory } from "@/lib/data"
@@ -125,7 +125,15 @@ async function Insights({ searchParams }: { searchParams: Promise<{ month?: stri
                         </span>
                         {budget != null && (
                           <span className={cn("mt-1 block text-[12px]", over ? "text-debit" : "text-pencil")}>
-                            {over ? `${formatINR(total - budget)} over the ${formatINR(budget)} budget` : `${formatINR(budget - total)} left of ${formatINR(budget)}`}
+                            {over ? (
+                              <>
+                                <Masked>{formatINR(total - budget)}</Masked> over the <Masked>{formatINR(budget)}</Masked> budget
+                              </>
+                            ) : (
+                              <>
+                                <Masked>{formatINR(budget - total)}</Masked> left of <Masked>{formatINR(budget)}</Masked>
+                              </>
+                            )}
                           </span>
                         )}
                       </span>
@@ -205,7 +213,11 @@ async function Insights({ searchParams }: { searchParams: Promise<{ month?: stri
 function paceHint(now: number, before: number) {
   const d = now - before
   if (Math.abs(d) < 100) return "Right on last month's pace."
-  return `${formatINR(Math.abs(d))} ${d > 0 ? "ahead of" : "behind"} last month at this point.`
+  return (
+    <>
+      <Masked>{formatINR(Math.abs(d))}</Masked> {d > 0 ? "ahead of" : "behind"} last month at this point.
+    </>
+  )
 }
 
 function Figure({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
@@ -260,7 +272,7 @@ function Weekdays({ data }: { data: { label: string; total: number; days: number
               style={{ background: v ? `color-mix(in oklab, ${CHART.out} ${Math.round(strength * 100)}%, var(--rule))` : "var(--rule)" }}
             />
             <span className="text-[12px] text-pencil">{d.label}</span>
-            <span className="figures text-[11px]">{v ? formatINR(Math.round(v / 100) * 100).replace("₹", "") : "–"}</span>
+            <span className="figures text-[11px]">{v ? <Masked mask="••">{formatINR(Math.round(v / 100) * 100).replace("₹", "")}</Masked> : "–"}</span>
           </li>
         )
       })}

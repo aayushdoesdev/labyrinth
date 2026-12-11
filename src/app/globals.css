@@ -206,3 +206,21 @@ body::before {
     transition-duration: 0.01ms !important;
   }
 }
+
+/*
+  Hide amounts (eye button): every money figure renders twice, real and masked;
+  <html data-hide-amounts> swaps which one shows. Money chart axes go blank too.
+*/
+.money-mask {
+  display: none;
+}
+html[data-hide-amounts] .money-real {
+  display: none;
+}
+html[data-hide-amounts] .money-mask {
+  display: inline;
+  letter-spacing: 0.04em;
+}
+html[data-hide-amounts] .money-axis .recharts-cartesian-axis-tick-value {
+  visibility: hidden;
+}

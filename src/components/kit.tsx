@@ -75,12 +75,39 @@ export function Amount({
   if (sign === "always") prefix = value < 0 ? "−" : "+"
   if (sign === "never") prefix = ""
   const showFraction = showPaise || fraction !== "00"
+  const rupee = <span className={cn("mr-[0.08em] opacity-55", display && "text-[0.55em] align-[0.6em] font-medium")}>₹</span>
   return (
     <span className={cn(display ? "display-figures" : "figures", "whitespace-nowrap", toneClass[tone], className)}>
-      {prefix}
-      <span className={cn("mr-[0.08em] opacity-55", display && "text-[0.55em] align-[0.6em] font-medium")}>₹</span>
-      {rupees}
-      {showFraction && <span className="text-[0.7em] opacity-60">.{fraction}</span>}
+      <span className="money-real">
+        {prefix}
+        {rupee}
+        {rupees}
+        {showFraction && <span className="text-[0.7em] opacity-60">.{fraction}</span>}
+      </span>
+      <MaskedFigure>
+        {rupee}
+        <span className={display ? "inline-block -translate-y-[0.32em] text-[0.6em] tracking-[0.1em]" : undefined}>••••</span>
+      </MaskedFigure>
+    </span>
+  )
+}
+
+/** The stand-in shown while amounts are hidden (see the eye button). */
+function MaskedFigure({ children }: { children: ReactNode }) {
+  return (
+    <span className="money-mask">
+      <span className="sr-only">Amount hidden</span>
+      <span aria-hidden>{children}</span>
+    </span>
+  )
+}
+
+/** Wraps an already-formatted amount (e.g. from formatINR) so the eye button can hide it. */
+export function Masked({ children, mask = "₹••••", className }: { children: ReactNode; mask?: string; className?: string }) {
+  return (
+    <span className={className}>
+      <span className="money-real">{children}</span>
+      <MaskedFigure>{mask}</MaskedFigure>
     </span>
   )
 }

@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { Suspense } from "react"
 import { ArrowDownRightIcon, ArrowUpRightIcon, CaretRightIcon } from "@phosphor-icons/react/ssr"
-import { Amount, EmptyState, Panel, PanelHeader } from "@/components/kit"
+import { Amount, EmptyState, Masked, Panel, PanelHeader } from "@/components/kit"
 import { ForecastChart } from "@/components/charts/forecast-chart"
 import { MonthGrid, type DayPlan } from "@/components/month-grid"
 import { ConsumableCard } from "@/components/plan/consumable-card"
@@ -130,7 +130,7 @@ async function Dashboard() {
           <Amount value={month.expense} className="mt-2 block text-xl sm:text-2xl" />
           {month.prevExpenseSameDay > 0 && (
             <p className="mt-1.5 text-[13px] text-pencil">
-              <span className={spendDelta > 0 ? "text-debit" : "text-credit"}>{formatINR(Math.abs(spendDelta))}</span>{" "}
+              <span className={spendDelta > 0 ? "text-debit" : "text-credit"}><Masked>{formatINR(Math.abs(spendDelta))}</Masked></span>{" "}
               {spendDelta > 0 ? "more" : "less"} than last month by today
             </p>
           )}

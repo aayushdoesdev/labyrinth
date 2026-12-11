@@ -16,6 +16,7 @@ import {
 } from "@phosphor-icons/react"
 import { logout } from "@/actions/auth"
 import { LabyrinthMark } from "@/components/logo"
+import { HideAmountsButton } from "@/components/hide-amounts"
 import { cn } from "@/lib/utils"
 import { useQuickAdd } from "@/components/quick-add/context"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -50,9 +51,12 @@ export function Rail() {
   const { open } = useQuickAdd()
   return (
     <aside className="sticky top-0 hidden h-dvh flex-col border-r border-rule px-4 py-6 lg:flex">
-      <Link href="/" className="px-2">
-        <Wordmark />
-      </Link>
+      <div className="flex items-center justify-between pl-2">
+        <Link href="/">
+          <Wordmark />
+        </Link>
+        <HideAmountsButton className="grid size-9 place-items-center rounded-md" />
+      </div>
       <button
         onClick={() => open()}
         className="mt-7 flex h-11 items-center gap-2 rounded-md bg-credit px-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-[#d6fa78] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
@@ -98,6 +102,7 @@ export function TopBar() {
         <Wordmark />
       </Link>
       <div className="flex items-center gap-1">
+        <HideAmountsButton className="grid size-10 place-items-center rounded-md" />
         <Link href="/calendar" aria-label="Calendar" className="grid size-10 place-items-center rounded-md text-pencil hover:text-foreground">
           <CalendarDotsIcon className="size-5" />
         </Link>
