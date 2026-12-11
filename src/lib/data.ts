@@ -1,0 +1,251 @@
+import "server-only"
+import { cache } from "react"
+import { and, asc, desc, eq, gte, isNotNull, lte, sql } from "drizzle-orm"
+import { db, schema as s } from "@/db"
+import type { Account, Category, Consumable, RecurringRule, Transaction } from "@/db/schema"
+import { requireSession } from "./session"
+import { addDays, addMonths, maxDay, monthKey, monthStart, todayIST, type Day } from "./dates"
+import { occurrenceKey, pendingOccurrences, type Occurrence } from "./recurrence"
+import { consumableStatus, projectedRestocks } from "./consumables"
+import { buildForecast, safeToSpend, type ForecastEvent } from "./forecast"
+
+export type AccountWithBalance = Account & { balance: number }
+
+/* ───────────────────────── base reads ───────────────────────── */
+
+export const getAccounts = cache(async (): Promise<AccountWithBalance[]> => {
+  await requireSession()
+  const rows = await db.select().from(s.accounts).orderBy(asc(s.accounts.sortOrder), asc(s.accounts.id))
+  const flows = await db.execute<{ account_id: number; delta: string }>(sql`
+    select account_id, sum(delta)::bigint as delta from (
+      select account_id,
+        case type when 'income' then amount when 'expense' then -amount else -amount end as delta
+      from transactions where status = 'posted'
+      union all
+      select to_account_id as account_id, amount as delta
+      from transactions where status = 'posted' and type = 'transfer' and to_account_id is not null
+    ) f group by account_id
+  `)
+  const delta = new Map(flows.rows.map((r) => [Number(r.account_id), Number(r.delta)]))
+  return rows.map((a) => ({ ...a, balance: a.openingBalance + (delta.get(a.id) ?? 0) }))
+})
+
+export const getCategories = cache(async (): Promise<Category[]> => {
+  await requireSession()
+  return db.select().from(s.categories).orderBy(asc(s.categories.kind), asc(s.categories.sortOrder), asc(s.categories.id))
+})
+
+export const getRules = cache(async (): Promise<(RecurringRule & { paidInApp: number })[]> => {
+  await requireSession()
+  const rules = await db.select().from(s.recurringRules).orderBy(asc(s.recurringRules.name))
+  const paid = await db
+    .select({ ruleId: s.transactions.recurringRuleId, n: sql<number>`count(*)::int` })
+    .from(s.transactions)
+    .where(and(isNotNull(s.transactions.recurringRuleId), eq(s.transactions.status, "posted")))
+    .groupBy(s.transactions.recurringRuleId)
+  const byRule = new Map(paid.map((p) => [p.ruleId, p.n]))
+  return rules.map((r) => ({ ...r, paidInApp: byRule.get(r.id) ?? 0 }))
+})
+
+export const getConsumables = cache(async (): Promise<Consumable[]> => {
+  await requireSession()
+  return db.select().from(s.consumables).orderBy(asc(s.consumables.name))
+})
+
+/** Keys of recurring occurrences that are already recorded or skipped. */
+const getDoneOccurrences = cache(async (): Promise<Set<string>> => {
+  await requireSession()
+  const recorded = await db
+    .select({ ruleId: s.transactions.recurringRuleId, date: s.transactions.occurrenceDate })
+    .from(s.transactions)
+    .where(isNotNull(s.transactions.recurringRuleId))
+  const skipped = await db.select({ ruleId: s.recurringSkips.ruleId, date: s.recurringSkips.occurrenceDate }).from(s.recurringSkips)
+  const set = new Set<string>()
+  for (const r of [...recorded, ...skipped]) if (r.ruleId && r.date) set.add(occurrenceKey(r.ruleId, r.date))
+  return set
+})
+
+export const getPlanned = cache(async (): Promise<Transaction[]> => {
+  await requireSession()
+  return db.select().from(s.transactions).where(eq(s.transactions.status, "planned")).orderBy(asc(s.transactions.date))
+})
+
+/** Posted transactions between two days (inclusive), newest first. */
+export const getPostedBetween = cache(async (from: Day, to: Day): Promise<Transaction[]> => {
+  await requireSession()
+  return db
+    .select()
+    .from(s.transactions)
+    .where(and(eq(s.transactions.status, "posted"), gte(s.transactions.date, from), lte(s.transactions.date, to)))
+    .orderBy(desc(s.transactions.date), desc(s.transactions.id))
+})
+
+export const getToday = cache(async (): Promise<Day> => {
+  await requireSession()
+  return todayIST()
+})
+
+/* ───────────────────────── what's coming ───────────────────────── */
+
+export type UpcomingItem = {
+  key: string
+  source: "recurring" | "planned" | "restock"
+  date: Day
+  overdue: boolean
+  name: string
+  type: "expense" | "income" | "transfer"
+  amount: number
+  accountId: number
+  toAccountId?: number | null
+  categoryId: number | null
+  refId: number
+  occurrence?: Occurrence
+  installment?: { n: number; total: number }
+}
+
+/** How far back to look for recurring items you haven't marked yet. */
+const OVERDUE_LOOKBACK_DAYS = 45
+
+export const getUpcoming = cache(async (horizonDays = 120): Promise<UpcomingItem[]> => {
+  const [today, rules, done, planned, consumables] = await Promise.all([
+    getToday(),
+    getRules(),
+    getDoneOccurrences(),
+    getPlanned(),
+    getConsumables(),
+  ])
+  const to = addDays(today, horizonDays)
+  const items: UpcomingItem[] = []
+
+  for (const rule of rules) {
+    if (!rule.active) continue
+    const from = maxDay(rule.startDate, addDays(today, -OVERDUE_LOOKBACK_DAYS))
+    for (const occ of pendingOccurrences(rule, from, to, done)) {
+      const installment =
+        rule.totalInstallments != null
+          ? { n: rule.installmentsPaidBefore + rule.paidInApp + 1 + countBefore(items, rule.id), total: rule.totalInstallments }
+          : undefined
+      items.push({
+        key: `r:${rule.id}:${occ.date}`,
+        source: "recurring",
+        date: occ.date,
+        overdue: occ.date < today,
+        name: rule.name,
+        type: rule.type,
+        amount: rule.amount,
+        accountId: rule.accountId,
+        categoryId: rule.categoryId,
+        refId: rule.id,
+        occurrence: occ,
+        installment,
+      })
+    }
+  }
+
+  for (const t of planned) {
+    if (t.date > to) continue
+    items.push({
+      key: `p:${t.id}`,
+      source: "planned",
+      date: t.date,
+      overdue: t.date < today,
+      name: t.note || (t.type === "income" ? "Expected income" : "Planned expense"),
+      type: t.type,
+      amount: t.amount,
+      accountId: t.accountId,
+      toAccountId: t.toAccountId,
+      categoryId: t.categoryId,
+      refId: t.id,
+    })
+  }
+
+  for (const c of consumables) {
+    if (!c.active) continue
+    for (const r of projectedRestocks(c, today, to)) {
+      items.push({
+        key: `c:${c.id}:${r.date}`,
+        source: "restock",
+        date: r.date,
+        overdue: false,
+        name: `Restock ${c.name}`,
+        type: "expense",
+        amount: r.amount,
+        accountId: c.accountId,
+        categoryId: c.categoryId,
+        refId: c.id,
+      })
+    }
+  }
+
+  return items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.name.localeCompare(b.name)))
+})
+
+function countBefore(items: UpcomingItem[], ruleId: number) {
+  return items.filter((i) => i.source === "recurring" && i.refId === ruleId).length
+}
+
+/** Signed effect of an item on the main balance. */
+function mainEffect(item: Pick<UpcomingItem, "type" | "amount" | "accountId" | "toAccountId">, inMain: Set<number>): number {
+  if (item.type === "income") return inMain.has(item.accountId) ? item.amount : 0
+  if (item.type === "expense") return inMain.has(item.accountId) ? -item.amount : 0
+  const fromIn = inMain.has(item.accountId)
+  const toIn = item.toAccountId != null && inMain.has(item.toAccountId)
+  return fromIn === toIn ? 0 : fromIn ? -item.amount : item.amount
+}
+
+export const getMainBalance = cache(async () => {
+  const accounts = await getAccounts()
+  return accounts.filter((a) => a.includeInMain && !a.archived).reduce((sum, a) => sum + a.balance, 0)
+})
+
+export const getForecast = cache(async (horizonDays = 90) => {
+  const [today, accounts, upcoming, main] = await Promise.all([getToday(), getAccounts(), getUpcoming(), getMainBalance()])
+  const inMain = new Set(accounts.filter((a) => a.includeInMain && !a.archived).map((a) => a.id))
+  const events: ForecastEvent[] = upcoming
+    .map((i) => ({ date: i.date, amount: mainEffect(i, inMain), label: i.name, source: i.source, refId: i.refId }))
+    .filter((e) => e.amount !== 0)
+  const to = addDays(today, horizonDays)
+  return {
+    today,
+    main,
+    forecast: buildForecast(main, today, to, events),
+    safe: safeToSpend(main, today, events.filter((e) => e.date <= to)),
+  }
+})
+
+/* ───────────────────────── month summary ───────────────────────── */
+
+export const getMonthSummary = cache(async (month?: string) => {
+  const today = await getToday()
+  const m = month ?? monthKey(today)
+  const from = `${m}-01`
+  const to = addDays(addMonths(from, 1), -1)
+  const prevFrom = addMonths(from, -1)
+  const [cur, prev] = await Promise.all([getPostedBetween(from, to), getPostedBetween(prevFrom, addDays(from, -1))])
+  const sum = (txns: Transaction[], type: "income" | "expense") => txns.filter((t) => t.type === type).reduce((a, t) => a + t.amount, 0)
+  // Compare like with like: last month up to the same day-of-month.
+  const dayOfMonth = Number(today.slice(8, 10))
+  const prevToSameDay = prev.filter((t) => Number(t.date.slice(8, 10)) <= dayOfMonth)
+  return {
+    month: m,
+    income: sum(cur, "income"),
+    expense: sum(cur, "expense"),
+    prevExpenseSameDay: sum(prevToSameDay, "expense"),
+    prevExpense: sum(prev, "expense"),
+    prevIncome: sum(prev, "income"),
+    transactions: cur,
+    isCurrent: m === monthKey(today),
+  }
+})
+
+export const getConsumableCards = cache(async () => {
+  const [today, list] = await Promise.all([getToday(), getConsumables()])
+  return list.map((c) => ({ ...c, status: consumableStatus(c, today) }))
+})
+
+/** History window used by insights: the last `months` months up to today. */
+export const getHistory = cache(async (months = 12) => {
+  const today = await getToday()
+  const from = addMonths(monthStart(today), -(months - 1))
+  return { today, from, txns: await getPostedBetween(from, today) }
+})

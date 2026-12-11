@@ -1,26 +1,208 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
+
+/*
+  "Labyrinth" — a dark ledger.
+  ink      #12110E  page
+  leaf     #1A1915  raised surfaces (a page of the passbook)
+  rule     #2D2B25  hairlines, ruled lines
+  bone     #ECE6D8  primary text
+  pencil   #8C8574  secondary text
+  credit   #C8F25A  money in
+  debit    #FF7A59  money out
+  transfer #8FD3F0  moving money between accounts
+  due      #F2B84B  needs your attention
+*/
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  --font-sans: var(--font-display);
+  --font-mono: var(--font-figures);
+  --font-heading: var(--font-display);
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  --color-leaf: var(--leaf);
+  --color-rule: var(--rule);
+  --color-pencil: var(--pencil);
+  --color-credit: var(--credit);
+  --color-debit: var(--debit);
+  --color-transfer: var(--transfer);
+  --color-due: var(--due);
+
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-3xl: calc(var(--radius) * 2.5);
+  --radius-4xl: calc(var(--radius) * 3);
+
+  --animate-rise: rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(0.35em);
+      filter: blur(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+      filter: none;
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+:root {
+  color-scheme: dark;
+
+  --ink: #12110e;
+  --leaf: #1a1915;
+  --rule: #2d2b25;
+  --bone: #ece6d8;
+  --pencil: #8c8574;
+  --credit: #c8f25a;
+  --debit: #ff7a59;
+  --transfer: #8fd3f0;
+  --due: #f2b84b;
+
+  --background: var(--ink);
+  --foreground: var(--bone);
+  --card: var(--leaf);
+  --card-foreground: var(--bone);
+  --popover: #1f1e19;
+  --popover-foreground: var(--bone);
+  --primary: var(--credit);
+  --primary-foreground: #14180a;
+  --secondary: #24231e;
+  --secondary-foreground: var(--bone);
+  --muted: #22211c;
+  --muted-foreground: var(--pencil);
+  --accent: #2a2923;
+  --accent-foreground: var(--bone);
+  --destructive: var(--debit);
+  --border: var(--rule);
+  --input: #3a3830;
+  --ring: #c8f25a99;
+  --chart-1: var(--credit);
+  --chart-2: var(--debit);
+  --chart-3: var(--transfer);
+  --chart-4: var(--due);
+  --chart-5: #b69cf5;
+  --radius: 0.375rem;
+  --sidebar: var(--ink);
+  --sidebar-foreground: var(--bone);
+  --sidebar-primary: var(--credit);
+  --sidebar-primary-foreground: #14180a;
+  --sidebar-accent: #22211c;
+  --sidebar-accent-foreground: var(--bone);
+  --sidebar-border: var(--rule);
+  --sidebar-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "ss01";
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  ::selection {
+    background: var(--credit);
+    color: #14180a;
+  }
+}
+
+@layer utilities {
+  /* Figures always line up in columns, like a passbook. */
+  .figures {
+    font-family: var(--font-figures);
+    font-variant-numeric: tabular-nums slashed-zero;
+    font-feature-settings: "zero", "tnum";
+  }
+  .display-figures {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.045em;
+  }
+  /* Faint ruled lines behind a panel, like a ledger page. */
+  .ruled {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent 31px,
+      color-mix(in oklab, var(--rule) 55%, transparent) 31px,
+      color-mix(in oklab, var(--rule) 55%, transparent) 32px
+    );
+  }
+  .pb-safe {
+    padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Paper grain over the whole app, very faint. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
