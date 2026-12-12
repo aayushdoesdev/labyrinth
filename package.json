@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "hash-pin": "node scripts/hash-pin.mjs",
     "db:generate": "drizzle-kit generate",

@@ -1,10 +1,11 @@
 import { Suspense } from "react"
 import { Amount, PageHeader, Panel, PanelHeader } from "@/components/kit"
 import { ForecastChart } from "@/components/charts/forecast-chart"
+import { UsualToggle } from "@/components/outlook/usual-toggle"
 import { DueList } from "@/components/plan/due-list"
 import { PlanBoard, type PlanRule } from "@/components/plan/plan-board"
 import { Skeleton } from "@/components/ui/skeleton"
-import { addDays, formatDay, monthEnd } from "@/lib/dates"
+import { addDays, formatDay } from "@/lib/dates"
 import { getAccounts, getCategories, getConsumableCards, getForecast, getPlanned, getRules, getUpcoming } from "@/lib/data"
 import { describeSchedule, expandRule, lastOccurrence, monthlyEquivalent } from "@/lib/recurrence"
 
@@ -22,7 +23,7 @@ export default function PlanPage() {
 }
 
 async function Plan() {
-  const [{ today, main, forecast }, rules, planned, consumables, accounts, categories, upcoming] = await Promise.all([
+  const [{ today, main, forecast, usual }, rules, planned, consumables, accounts, categories, upcoming] = await Promise.all([
     getForecast(90),
     getRules(),
     getPlanned(),
@@ -50,12 +51,15 @@ async function Plan() {
           title="Where your balance is heading"
           hint={
             <>
-              Today&rsquo;s <Amount value={main} tone="muted" className="text-foreground" /> plus everything due, expected and restocked over the next 90 days.
+              Today&rsquo;s <Amount value={main} tone="muted" className="text-foreground" /> plus everything due, expected, restocked and planned over the
+              next 90 days{usual.include && usual.perDay > 0 ? ", and your usual day-to-day spending" : ""}.
             </>
           }
+          action={<UsualToggle perDay={usual.perDay} include={usual.include} className="hidden sm:flex" />}
         />
+        <UsualToggle perDay={usual.perDay} include={usual.include} className="px-4 pb-2 sm:hidden" />
         <div className="px-2 pb-2 sm:px-4">
-          <ForecastChart series={forecast.series} lowest={forecast.lowest} monthEnd={monthEnd(today)} />
+          <ForecastChart series={forecast.series} lowest={forecast.lowest} monthLines markBig />
         </div>
         <p className="border-t border-rule px-4 py-3 text-sm sm:px-5">
           {below ? (

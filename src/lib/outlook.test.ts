@@ -55,3 +55,14 @@ describe("monthlyOutlook", () => {
     expect(jan.closing).toBe(300000)
   })
 })
+
+describe("pendingUntil with usual spending", () => {
+  it("keeps usual spending out of the bill list but in the projection", () => {
+    const events = [ev("2026-12-20", -420000, "EMI"), ev("2026-12-13", -50000, "Usual spending", "usual"), ev("2026-12-14", -50000, "Usual spending", "usual")]
+    const p = pendingUntil(1000000, "2026-12-12", "2026-12-31", events)
+    expect(p.outgoing).toBe(420000)
+    expect(p.usual).toBe(100000)
+    expect(p.outItems.map((e) => e.label)).toEqual(["EMI"])
+    expect(p.projected).toBe(480000)
+  })
+})

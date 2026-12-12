@@ -1,10 +1,10 @@
 /**
  * Sample data for the demo account. It lives only in memory and is never written
  * to the database. Everything is dated relative to `today`, so the demo always
- * looks current: about 4 months of history, recurring bills, a salary, two plans
- * and a protein pack.
+ * looks current: about 4 months of history, recurring bills, a salary, two plans,
+ * a protein pack and two savings goals.
  */
-import type { Account, Category, Consumable, RecurringRule, RecurringSkip, Transaction } from "@/db/schema"
+import type { Account, Category, Consumable, Goal, RecurringRule, RecurringSkip, Transaction } from "@/db/schema"
 import { addDays, addMonths, monthStart, type Day } from "./dates"
 
 export type DemoData = {
@@ -14,6 +14,7 @@ export type DemoData = {
   consumables: Consumable[]
   transactions: Transaction[]
   skips: RecurringSkip[]
+  goals: Goal[]
 }
 
 const CREATED = new Date("2026-01-01T00:00:00Z")
@@ -170,7 +171,32 @@ export function buildDemoData(today: Day): DemoData {
   add({ type: "income", status: "planned", amount: 2500000, categoryId: cat("Freelance"), date: addDays(today, 9), note: "Client invoice #14" })
   add({ type: "expense", amount: 270000, categoryId: cat("Health & fitness"), date: addDays(today, -18), consumableId: 1, note: "Whey protein 1 kg" })
 
-  return { accounts, categories, rules, consumables, transactions, skips: [] }
+  const goals: Goal[] = [
+    {
+      id: 1,
+      name: "Acoustic guitar",
+      target: 2000000,
+      targetDate: `${addMonths(monthStart(today), 2).slice(0, 7)}-14`,
+      saved: 800000,
+      accountId: MAIN,
+      categoryId: cat("Fun"),
+      done: false,
+      createdAt: CREATED,
+    },
+    {
+      id: 2,
+      name: "Goa trip",
+      target: 4500000,
+      targetDate: `${addMonths(monthStart(today), 5).slice(0, 7)}-10`,
+      saved: 500000,
+      accountId: MAIN,
+      categoryId: cat("Fun"),
+      done: false,
+      createdAt: CREATED,
+    },
+  ]
+
+  return { accounts, categories, rules, consumables, transactions, skips: [], goals }
 }
 
 function mulberry32(seed: number) {

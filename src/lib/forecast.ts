@@ -5,8 +5,13 @@ export type ForecastEvent = {
   /** Signed effect on the main balance, in paise. */
   amount: number
   label: string
-  source: "recurring" | "planned" | "restock"
-  /** For recurring: rule id; for planned: transaction id; for restock: consumable id. */
+  /**
+   * recurring: a bill or salary rule. planned: a one-off plan. restock: a pack running out.
+   * goal: a savings goal's purchase. usual: estimated day-to-day spending.
+   * trial: a purchase being tried out on the Outlook page, not saved.
+   */
+  source: "recurring" | "planned" | "restock" | "goal" | "usual" | "trial"
+  /** For recurring: rule id; planned: transaction id; restock: consumable id; goal: goal id; usual: 0; trial: a local id. */
   refId: number
 }
 

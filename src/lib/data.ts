@@ -1,15 +1,18 @@
 import "server-only"
 import { cache } from "react"
+import { cookies } from "next/headers"
 import { and, asc, desc, eq, gte, isNotNull, lte, sql } from "drizzle-orm"
 import { db, schema as s } from "@/db"
-import type { Account, Category, Consumable, RecurringRule, Transaction } from "@/db/schema"
+import type { Account, Category, Consumable, Goal, RecurringRule, Transaction } from "@/db/schema"
+import { ensureGoalsTable } from "@/db/ensure"
 import { requireSession } from "./session"
 import { buildDemoData } from "./demo-data"
 import { addDays, addMonths, daysBetween, maxDay, monthEnd, monthKey, monthStart, todayIST, type Day } from "./dates"
 import { occurrenceKey, pendingOccurrences, type Occurrence } from "./recurrence"
 import { consumableStatus, projectedRestocks } from "./consumables"
 import { buildForecast, safeToSpend, type ForecastEvent } from "./forecast"
-import { monthlyOutlook, pendingUntil } from "./outlook"
+import { pendingUntil } from "./outlook"
+import { USUAL_COOKIE, USUAL_LOOKBACK_DAYS, usualDailySpend, usualEvents } from "./usual"
 
 export type AccountWithBalance = Account & { balance: number }
 
@@ -116,6 +119,14 @@ export const getPostedBetween = cache(async (from: Day, to: Day): Promise<Transa
     .from(s.transactions)
     .where(and(eq(s.transactions.status, "posted"), gte(s.transactions.date, from), lte(s.transactions.date, to)))
     .orderBy(desc(s.transactions.date), desc(s.transactions.id))
+})
+
+/** Savings goals, open ones first, soonest first. */
+export const getGoals = cache(async (): Promise<Goal[]> => {
+  const demo = await getDemo()
+  if (demo) return demo.goals
+  await ensureGoalsTable()
+  return db.select().from(s.goals).orderBy(asc(s.goals.done), asc(s.goals.targetDate), asc(s.goals.id))
 })
 
 export const getToday = cache(async (): Promise<Day> => {
@@ -236,42 +247,63 @@ export const getMainBalance = cache(async () => {
   return accounts.filter((a) => a.includeInMain && !a.archived).reduce((sum, a) => sum + a.balance, 0)
 })
 
-/** Expected events as signed effects on the main balance, up to `horizonDays` ahead. */
+const getMainAccountIds = cache(async () => {
+  const accounts = await getAccounts()
+  return new Set(accounts.filter((a) => a.includeInMain && !a.archived).map((a) => a.id))
+})
+
+/**
+ * Expected events as signed effects on the main balance, up to `horizonDays` ahead:
+ * bills, salary, plans, restocks and open goals. Usual spending is separate (getUsual).
+ */
 const getMainEvents = cache(async (horizonDays: number): Promise<ForecastEvent[]> => {
-  const [accounts, upcoming] = await Promise.all([getAccounts(), getUpcoming(Math.max(120, horizonDays))])
-  const inMain = new Set(accounts.filter((a) => a.includeInMain && !a.archived).map((a) => a.id))
-  return upcoming
-    .map((i) => ({ date: i.date, amount: mainEffect(i, inMain), label: i.name, source: i.source, refId: i.refId }))
-    .filter((e) => e.amount !== 0)
+  const [inMain, upcoming, goals] = await Promise.all([getMainAccountIds(), getUpcoming(Math.max(120, horizonDays)), getGoals()])
+  const events: ForecastEvent[] = upcoming.map((i) => ({ date: i.date, amount: mainEffect(i, inMain), label: i.name, source: i.source, refId: i.refId }))
+  for (const g of goals) {
+    if (g.done || !inMain.has(g.accountId)) continue
+    events.push({ date: g.targetDate, amount: -g.target, label: g.name, source: "goal", refId: g.id })
+  }
+  return events.filter((e) => e.amount !== 0)
+})
+
+/** Whether forecasts include your usual day-to-day spending (on unless switched off). */
+export const getIncludeUsual = cache(async (): Promise<boolean> => (await cookies()).get(USUAL_COOKIE)?.value !== "0")
+
+/** Your usual day-to-day spending, worked out from the last 90 days. */
+export const getUsual = cache(async () => {
+  const [today, inMain, include] = await Promise.all([getToday(), getMainAccountIds(), getIncludeUsual()])
+  const to = addDays(today, -1)
+  const from = addDays(today, -USUAL_LOOKBACK_DAYS)
+  const spend = usualDailySpend(await getPostedBetween(from, to), from, to, inMain)
+  return { ...spend, include }
 })
 
 export const getForecast = cache(async (horizonDays = 90) => {
-  const [today, main, events] = await Promise.all([getToday(), getMainBalance(), getMainEvents(120)])
+  const [today, main, base, usual] = await Promise.all([getToday(), getMainBalance(), getMainEvents(120), getUsual()])
   const to = addDays(today, horizonDays)
+  const events = usual.include ? [...base, ...usualEvents(usual.perDay, today, to)] : base
   return {
     today,
     main,
+    usual,
     forecast: buildForecast(main, today, to, events),
-    safe: safeToSpend(main, today, events.filter((e) => e.date <= to)),
+    // Safe to spend is itself a daily allowance, so it never counts usual spending.
+    safe: safeToSpend(main, today, base.filter((e) => e.date <= to)),
     /** Balance once everything still pending this month (overdue included) has gone through. */
     pendingThisMonth: pendingUntil(main, today, monthEnd(today), events),
   }
 })
 
-/** The month-by-month view: this month plus the next `months - 1` whole months. */
+/**
+ * The month-by-month view: this month plus the next `months - 1` whole months.
+ * Returns the raw events so the page can redo the maths in the browser when you
+ * try a purchase or switch usual spending on and off.
+ */
 export const getOutlook = cache(async (months = 6) => {
   const today = await getToday()
   const to = monthEnd(addMonths(monthStart(today), months - 1))
-  const [main, events] = await Promise.all([getMainBalance(), getMainEvents(daysBetween(today, to))])
-  const forecast = buildForecast(main, today, to, events)
-  return {
-    today,
-    main,
-    to,
-    forecast,
-    months: monthlyOutlook(main, forecast.series),
-    pendingThisMonth: pendingUntil(main, today, monthEnd(today), events),
-  }
+  const [main, events, usual] = await Promise.all([getMainBalance(), getMainEvents(daysBetween(today, to)), getUsual()])
+  return { today, main, to, events: events.filter((e) => e.date <= to), usual }
 })
 
 /* ───────────────────────── month summary ───────────────────────── */

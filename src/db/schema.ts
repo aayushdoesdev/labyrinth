@@ -127,9 +127,26 @@ export const recurringSkips = pgTable(
   (t) => [uniqueIndex("recurring_skips_uq").on(t.ruleId, t.occurrenceDate)]
 )
 
+/** Something you're saving up for: a target amount by a date. The purchase shows in the forecast on that date. */
+export const goals = pgTable("goals", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  target: paise("target").notNull(),
+  targetDate: day("target_date").notNull(),
+  /** Money already put aside for it (it stays in your balance, earmarked). */
+  saved: paise("saved").notNull().default(0),
+  accountId: integer("account_id")
+    .notNull()
+    .references(() => accounts.id),
+  categoryId: integer("category_id").references(() => categories.id),
+  done: boolean("done").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+})
+
 export type Account = typeof accounts.$inferSelect
 export type Category = typeof categories.$inferSelect
 export type Transaction = typeof transactions.$inferSelect
 export type RecurringRule = typeof recurringRules.$inferSelect
 export type RecurringSkip = typeof recurringSkips.$inferSelect
 export type Consumable = typeof consumables.$inferSelect
+export type Goal = typeof goals.$inferSelect

@@ -11,8 +11,17 @@ import { CHART } from "./palette"
 export type ForecastSeriesPoint = {
   date: string
   balance: number
-  events: { label: string; amount: number }[]
+  events: { label: string; amount: number; source?: string }[]
 }
+
+/** Which events get a dot on the chart, and their colour. */
+const MARKED: Record<string, { color: string; name: string }> = {
+  planned: { color: CHART.neutral, name: "Plan" },
+  goal: { color: CHART.in, name: "Goal" },
+  trial: { color: "var(--due)", name: "Trying" },
+}
+/** Plans smaller than this don't get a dot (₹5,000). */
+const MARK_MIN = 500000
 
 const config = { balance: { label: "Projected balance", color: CHART.ink } } satisfies ChartConfig
 
@@ -20,15 +29,30 @@ export function ForecastChart({
   series,
   lowest,
   monthEnd,
+  monthLines = false,
+  markBig = false,
   compact = false,
   className,
 }: {
   series: ForecastSeriesPoint[]
   lowest: { date: string; balance: number }
   monthEnd?: string
+  /** Draw a faint line, labelled with the month, at the start of every month. */
+  monthLines?: boolean
+  /** Put a dot on big plans, goals and purchases being tried out. */
+  markBig?: boolean
   compact?: boolean
   className?: string
 }) {
+  const monthStarts = monthLines ? series.slice(1).filter((p) => p.date.endsWith("-01")).map((p) => p.date) : []
+  const markers = markBig
+    ? series.flatMap((p) =>
+        p.events
+          .filter((e) => e.source && MARKED[e.source] && Math.abs(e.amount) >= MARK_MIN)
+          .slice(0, 1)
+          .map((e) => ({ date: p.date, balance: p.balance, ...MARKED[e.source!] }))
+      )
+    : []
   const min = Math.min(0, ...series.map((p) => p.balance))
   const max = Math.max(...series.map((p) => p.balance))
   const pad = (max - min) * 0.12 || 1
@@ -64,6 +88,15 @@ export function ForecastChart({
           className="figures money-axis"
         />
         {(dipsBelowZero || !compact) && min < 0 && <ReferenceLine y={0} stroke={CHART.out} strokeDasharray="4 4" />}
+        {monthStarts.map((d) => (
+          <ReferenceLine
+            key={d}
+            x={d}
+            stroke="var(--rule)"
+            strokeOpacity={0.9}
+            label={compact ? undefined : { value: formatDay(d, { month: "short" }), position: "insideTopLeft", fill: "var(--pencil)", fontSize: 11 }}
+          />
+        ))}
         {monthEnd && (
           <ReferenceLine
             x={monthEnd}
@@ -83,6 +116,9 @@ export function ForecastChart({
           isAnimationActive={!compact}
           activeDot={{ r: 4, fill: CHART.ink, stroke: "var(--leaf)", strokeWidth: 2 }}
         />
+        {markers.map((m) => (
+          <ReferenceDot key={`${m.date}-${m.name}`} x={m.date} y={m.balance} r={4} fill={m.color} stroke="var(--leaf)" strokeWidth={2} ifOverflow="extendDomain" />
+        ))}
         <ReferenceDot
           x={lowest.date}
           y={lowest.balance}
@@ -108,7 +144,10 @@ function ForecastTooltip({ active, payload }: { active?: boolean; payload?: { pa
         <ul className="mt-1.5 space-y-0.5 border-t border-rule pt-1.5">
           {p.events.slice(0, 5).map((e, i) => (
             <li key={i} className="flex justify-between gap-4">
-              <span className="truncate text-pencil">{e.label}</span>
+              <span className="truncate text-pencil">
+                {e.label}
+                {e.source && MARKED[e.source] && <span className="ml-1.5 text-[11px] text-pencil/70">{MARKED[e.source].name.toLowerCase()}</span>}
+              </span>
               <span className="figures text-foreground"><Masked>{formatINR(e.amount, { sign: true })}</Masked></span>
             </li>
           ))}

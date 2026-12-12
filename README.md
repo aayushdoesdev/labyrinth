@@ -56,7 +56,10 @@ A pglite database refuses to start in production unless `ALLOW_PGLITE=1` is set.
 - **Recurring items** (salary, rent, Claude Pro, EMIs) show up as *due* and need a tap on **Paid** or **Received**. Until you tap, they only count in the forecast. You can skip a single occurrence from the row's ⋯ menu without pausing the rule. EMIs show progress, for example "11 of 24".
 - **Planned items** are one-off future entries. To make one, switch on "Plan for later" in the add sheet. Tap **Done** when it actually happens.
 - **Packs** track consumables. Enter the pack size, the price and how much you use per day or week. Labyrinth shows the cost per unit, the run-out date and when to buy again, and adds restocks to the forecast. **Bought a pack** logs the expense and refills the count.
-- **Outlook** shows two things. *Projected balance* is your balance once everything still pending this month has gone through: income you haven't received yet, bills and plans you haven't paid, and anything overdue. *Month by month* walks that forward 6 months, with each month's start, money in, money out, end and lowest point. To check whether a big purchase fits, add it as a plan in that month (for example, a ₹20,000 guitar in February) and every month after it updates. Tap a plan's name to move or delete it.
+- **Outlook** shows your *projected balance* (your balance once everything still pending this month has gone through), your *goals*, a 6-month chart and a *month by month* breakdown with each month's start, money in, money out, end and lowest point. Tap a plan's name to move or delete it.
+- **Usual spending** is your average day-to-day spending (food, transport, shopping) over the last 90 days, leaving out bills, pack restocks and the priciest 5% of days. Forecasts on Home, Plan and Outlook include it, so they don't look rosier than they are. Switch it off from the toggle above the Plan or Outlook chart. *Safe to spend* never includes it, since it's a daily allowance already.
+- **Goals** are things you're saving up for, like a ₹20,000 guitar by February. Each goal shows how much you've put aside, how much to put aside each month, and whether your forecast covers the purchase without your balance going below zero. The purchase appears in the forecast on its date. **Bought it** logs the expense and closes the goal. The goals table is created automatically the first time it's used, so no migration is needed (running `npm run db:migrate` is still safe).
+- **Try a purchase** on the Outlook page lets you see what a purchase (or extra income) would do before saving anything. Every number on the page updates straight away. Keep it as a plan with one tap, or close the panel to throw it away.
 - **Safe to spend** is your main balance minus the bills already due before your next income, divided by the days until that income.
 - Press **N** on desktop to add an entry. Export everything as CSV from Settings.
 
@@ -66,8 +69,9 @@ A pglite database refuses to start in production unless `ALLOW_PGLITE=1` is set.
 | --- | --- |
 | `npm run dev` | Start the dev server |
 | `npm run build` / `npm start` | Production build and serve |
-| `npm test` | Unit tests for money, dates, recurrence, packs, forecast, outlook and insights |
+| `npm test` | Unit tests for money, dates, recurrence, packs, forecast, outlook, usual spending, goals and insights |
 | `npm run lint` | ESLint |
+| `npm run typecheck` | Generate Next's route types, then type-check |
 | `npm run db:generate` | Create a migration after changing `src/db/schema.ts` |
 | `npm run db:migrate` | Apply migrations |
 | `npm run db:studio` | Browse the database |

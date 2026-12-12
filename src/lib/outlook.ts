@@ -4,8 +4,10 @@ import type { ForecastEvent, ForecastPoint } from "./forecast"
 export type Pending = {
   /** Expected money in, not yet received (salary not ticked, someone paying you back). */
   incoming: number
-  /** Expected money out, not yet paid (bills, EMIs, planned purchases, restocks). */
+  /** Expected money out, not yet paid (bills, EMIs, planned purchases, goals, restocks). */
   outgoing: number
+  /** Estimated day-to-day spending over the same days (0 when it's switched off). */
+  usual: number
   /** Today's balance after everything above has happened. */
   projected: number
   /** Events dated before `today` that still haven't been ticked. They count as happening today. */
@@ -19,9 +21,9 @@ export type Pending = {
  * has gone through. Overdue items count too: they still have to happen.
  */
 export function pendingUntil(balance: number, today: Day, until: Day, events: ForecastEvent[]): Pending {
-  const within = events
-    .filter((e) => e.amount !== 0 && e.date <= until)
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+  const all = events.filter((e) => e.amount !== 0 && e.date <= until)
+  const usual = all.filter((e) => e.source === "usual").reduce((s, e) => s - e.amount, 0)
+  const within = all.filter((e) => e.source !== "usual").sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
   const inItems = within.filter((e) => e.amount > 0)
   const outItems = within.filter((e) => e.amount < 0)
   const incoming = inItems.reduce((s, e) => s + e.amount, 0)
@@ -29,7 +31,8 @@ export function pendingUntil(balance: number, today: Day, until: Day, events: Fo
   return {
     incoming,
     outgoing,
-    projected: balance + incoming - outgoing,
+    usual,
+    projected: balance + incoming - outgoing - usual,
     overdue: within.filter((e) => e.date < today).length,
     inItems,
     outItems,
