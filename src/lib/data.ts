@@ -6,11 +6,13 @@ import { db, schema as s } from "@/db"
 import type { Account, Category, Consumable, Goal, RecurringRule, Transaction } from "@/db/schema"
 import { ensureGoalsTable } from "@/db/ensure"
 import { requireSession } from "./session"
+import { shared } from "./shared-cache"
 import { buildDemoData } from "./demo-data"
 import { addDays, addMonths, daysBetween, maxDay, monthEnd, monthKey, monthStart, todayIST, type Day } from "./dates"
 import { occurrenceKey, pendingOccurrences, type Occurrence } from "./recurrence"
 import { consumableStatus, projectedRestocks } from "./consumables"
-import { buildForecast, safeToSpend, type ForecastEvent } from "./forecast"
+import { buildForecast, type ForecastEvent } from "./forecast"
+import { monthPace } from "./month-pace"
 import { pendingUntil } from "./outlook"
 import { USUAL_COOKIE, USUAL_LOOKBACK_DAYS, usualDailySpend, usualEvents } from "./usual"
 
@@ -29,6 +31,129 @@ export const getIsDemo = cache(async (): Promise<boolean> => (await requireSessi
 
 const byDateDesc = (a: Transaction, b: Transaction) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id)
 
+/* ── One database round trip per page ──
+ * Every page needs roughly the same base data. It's loaded in a single batched
+ * request (Neon runs the queries together), shared across Next's render passes
+ * and background prefetches for a few seconds (see shared-cache.ts), and every
+ * read below is worked out from it in memory.
+ */
+
+type Snapshot = {
+  accounts: Account[]
+  flows: Map<number, number>
+  categories: Category[]
+  rules: RecurringRule[]
+  paidByRule: Map<number, number>
+  done: Set<string>
+  consumables: Consumable[]
+  planned: Transaction[]
+  /** Posted entries dated on or after `postedFrom`, newest first. */
+  posted: Transaction[]
+  postedFrom: Day
+  goals: Goal[]
+}
+
+/** How far back the snapshot keeps posted entries: enough for Home, this and last month, and usual spending. */
+function snapshotFrom(today: Day): Day {
+  const a = addMonths(monthStart(today), -1)
+  const b = addDays(today, -USUAL_LOOKBACK_DAYS)
+  return a < b ? a : b
+}
+
+function snapshotQueries(postedFrom: Day) {
+  return [
+    db.select().from(s.accounts).orderBy(asc(s.accounts.sortOrder), asc(s.accounts.id)),
+    db.execute<{ account_id: number; delta: string }>(sql`
+      select account_id, sum(delta)::bigint as delta from (
+        select account_id,
+          case type when 'income' then amount when 'expense' then -amount else -amount end as delta
+        from transactions where status = 'posted'
+        union all
+        select to_account_id as account_id, amount as delta
+        from transactions where status = 'posted' and type = 'transfer' and to_account_id is not null
+      ) f group by account_id
+    `),
+    db.select().from(s.categories).orderBy(asc(s.categories.kind), asc(s.categories.sortOrder), asc(s.categories.id)),
+    db.select().from(s.recurringRules).orderBy(asc(s.recurringRules.name)),
+    db
+      .select({ ruleId: s.transactions.recurringRuleId, date: s.transactions.occurrenceDate, status: s.transactions.status })
+      .from(s.transactions)
+      .where(isNotNull(s.transactions.recurringRuleId)),
+    db.select({ ruleId: s.recurringSkips.ruleId, date: s.recurringSkips.occurrenceDate }).from(s.recurringSkips),
+    db.select().from(s.consumables).orderBy(asc(s.consumables.name)),
+    db.select().from(s.transactions).where(eq(s.transactions.status, "planned")).orderBy(asc(s.transactions.date)),
+    db
+      .select()
+      .from(s.transactions)
+      .where(and(eq(s.transactions.status, "posted"), gte(s.transactions.date, postedFrom)))
+      .orderBy(desc(s.transactions.date), desc(s.transactions.id)),
+    db.select().from(s.goals).orderBy(asc(s.goals.done), asc(s.goals.targetDate), asc(s.goals.id)),
+  ] as const
+}
+
+type SnapshotRows = [
+  Account[],
+  { rows: { account_id: number; delta: string }[] },
+  Category[],
+  RecurringRule[],
+  { ruleId: number | null; date: Day | null; status: "posted" | "planned" }[],
+  { ruleId: number; date: Day }[],
+  Consumable[],
+  Transaction[],
+  Transaction[],
+  Goal[],
+]
+
+async function runSnapshot(postedFrom: Day): Promise<SnapshotRows> {
+  const queries = snapshotQueries(postedFrom)
+  // Neon over HTTP: one request for everything. The local pglite database has no batch, and needs none.
+  if (process.env.DATABASE_URL?.startsWith("pglite:")) return (await Promise.all(queries)) as unknown as SnapshotRows
+  return (await db.batch(queries)) as unknown as SnapshotRows
+}
+
+const getSnapshot = cache(async (): Promise<Snapshot> => {
+  const today = todayIST()
+  const postedFrom = snapshotFrom(today)
+  return shared(`owner:snapshot:${postedFrom}`, async () => {
+    let rows: SnapshotRows
+    try {
+      rows = await runSnapshot(postedFrom)
+    } catch (err) {
+      // The goals table appears on first use (no migration needed): create it and try once more.
+      if (!isMissingTable(err)) throw err
+      await ensureGoalsTable()
+      rows = await runSnapshot(postedFrom)
+    }
+    const [accounts, flows, categories, rules, ruleTxns, skips, consumables, planned, posted, goals] = rows
+    const paidByRule = new Map<number, number>()
+    const done = new Set<string>()
+    for (const r of ruleTxns) {
+      if (!r.ruleId) continue
+      if (r.status === "posted") paidByRule.set(r.ruleId, (paidByRule.get(r.ruleId) ?? 0) + 1)
+      if (r.date) done.add(occurrenceKey(r.ruleId, r.date))
+    }
+    for (const k of skips) done.add(occurrenceKey(k.ruleId, k.date))
+    return {
+      accounts,
+      flows: new Map(flows.rows.map((r) => [Number(r.account_id), Number(r.delta)])),
+      categories,
+      rules,
+      paidByRule,
+      done,
+      consumables,
+      planned,
+      posted,
+      postedFrom,
+      goals,
+    }
+  })
+})
+
+function isMissingTable(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string }; message?: string }
+  return e?.code === "42P01" || e?.cause?.code === "42P01" || /relation "goals" does not exist/.test(String(e?.message ?? e?.cause))
+}
+
 export const getAccounts = cache(async (): Promise<AccountWithBalance[]> => {
   const demo = await getDemo()
   if (demo) {
@@ -41,25 +166,14 @@ export const getAccounts = cache(async (): Promise<AccountWithBalance[]> => {
     }
     return demo.accounts.map((a) => ({ ...a, balance: a.openingBalance + (delta.get(a.id) ?? 0) }))
   }
-  const rows = await db.select().from(s.accounts).orderBy(asc(s.accounts.sortOrder), asc(s.accounts.id))
-  const flows = await db.execute<{ account_id: number; delta: string }>(sql`
-    select account_id, sum(delta)::bigint as delta from (
-      select account_id,
-        case type when 'income' then amount when 'expense' then -amount else -amount end as delta
-      from transactions where status = 'posted'
-      union all
-      select to_account_id as account_id, amount as delta
-      from transactions where status = 'posted' and type = 'transfer' and to_account_id is not null
-    ) f group by account_id
-  `)
-  const delta = new Map(flows.rows.map((r) => [Number(r.account_id), Number(r.delta)]))
-  return rows.map((a) => ({ ...a, balance: a.openingBalance + (delta.get(a.id) ?? 0) }))
+  const snap = await getSnapshot()
+  return snap.accounts.map((a) => ({ ...a, balance: a.openingBalance + (snap.flows.get(a.id) ?? 0) }))
 })
 
 export const getCategories = cache(async (): Promise<Category[]> => {
   const demo = await getDemo()
   if (demo) return demo.categories
-  return db.select().from(s.categories).orderBy(asc(s.categories.kind), asc(s.categories.sortOrder), asc(s.categories.id))
+  return (await getSnapshot()).categories
 })
 
 export const getRules = cache(async (): Promise<(RecurringRule & { paidInApp: number })[]> => {
@@ -69,20 +183,14 @@ export const getRules = cache(async (): Promise<(RecurringRule & { paidInApp: nu
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((r) => ({ ...r, paidInApp: demo.transactions.filter((t) => t.recurringRuleId === r.id && t.status === "posted").length }))
   }
-  const rules = await db.select().from(s.recurringRules).orderBy(asc(s.recurringRules.name))
-  const paid = await db
-    .select({ ruleId: s.transactions.recurringRuleId, n: sql<number>`count(*)::int` })
-    .from(s.transactions)
-    .where(and(isNotNull(s.transactions.recurringRuleId), eq(s.transactions.status, "posted")))
-    .groupBy(s.transactions.recurringRuleId)
-  const byRule = new Map(paid.map((p) => [p.ruleId, p.n]))
-  return rules.map((r) => ({ ...r, paidInApp: byRule.get(r.id) ?? 0 }))
+  const snap = await getSnapshot()
+  return snap.rules.map((r) => ({ ...r, paidInApp: snap.paidByRule.get(r.id) ?? 0 }))
 })
 
 export const getConsumables = cache(async (): Promise<Consumable[]> => {
   const demo = await getDemo()
   if (demo) return demo.consumables
-  return db.select().from(s.consumables).orderBy(asc(s.consumables.name))
+  return (await getSnapshot()).consumables
 })
 
 /** Keys of recurring occurrences that are already recorded or skipped. */
@@ -94,39 +202,36 @@ const getDoneOccurrences = cache(async (): Promise<Set<string>> => {
     for (const k of demo.skips) set.add(occurrenceKey(k.ruleId, k.occurrenceDate))
     return set
   }
-  const recorded = await db
-    .select({ ruleId: s.transactions.recurringRuleId, date: s.transactions.occurrenceDate })
-    .from(s.transactions)
-    .where(isNotNull(s.transactions.recurringRuleId))
-  const skipped = await db.select({ ruleId: s.recurringSkips.ruleId, date: s.recurringSkips.occurrenceDate }).from(s.recurringSkips)
-  const set = new Set<string>()
-  for (const r of [...recorded, ...skipped]) if (r.ruleId && r.date) set.add(occurrenceKey(r.ruleId, r.date))
-  return set
+  return (await getSnapshot()).done
 })
 
 export const getPlanned = cache(async (): Promise<Transaction[]> => {
   const demo = await getDemo()
   if (demo) return demo.transactions.filter((t) => t.status === "planned").sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-  return db.select().from(s.transactions).where(eq(s.transactions.status, "planned")).orderBy(asc(s.transactions.date))
+  return (await getSnapshot()).planned
 })
 
 /** Posted transactions between two days (inclusive), newest first. */
 export const getPostedBetween = cache(async (from: Day, to: Day): Promise<Transaction[]> => {
   const demo = await getDemo()
   if (demo) return demo.transactions.filter((t) => t.status === "posted" && t.date >= from && t.date <= to).sort(byDateDesc)
-  return db
-    .select()
-    .from(s.transactions)
-    .where(and(eq(s.transactions.status, "posted"), gte(s.transactions.date, from), lte(s.transactions.date, to)))
-    .orderBy(desc(s.transactions.date), desc(s.transactions.id))
+  const snap = await getSnapshot()
+  if (from >= snap.postedFrom) return snap.posted.filter((t) => t.date >= from && t.date <= to)
+  // Further back than the snapshot holds (older months, a year of insights): its own query, shared the same way.
+  return shared(`owner:posted:${from}:${to}`, () =>
+    db
+      .select()
+      .from(s.transactions)
+      .where(and(eq(s.transactions.status, "posted"), gte(s.transactions.date, from), lte(s.transactions.date, to)))
+      .orderBy(desc(s.transactions.date), desc(s.transactions.id))
+  )
 })
 
 /** Savings goals, open ones first, soonest first. */
 export const getGoals = cache(async (): Promise<Goal[]> => {
   const demo = await getDemo()
   if (demo) return demo.goals
-  await ensureGoalsTable()
-  return db.select().from(s.goals).orderBy(asc(s.goals.done), asc(s.goals.targetDate), asc(s.goals.id))
+  return (await getSnapshot()).goals
 })
 
 export const getToday = cache(async (): Promise<Day> => {
@@ -287,10 +392,19 @@ export const getForecast = cache(async (horizonDays = 90) => {
     main,
     usual,
     forecast: buildForecast(main, today, to, events),
-    // Safe to spend is itself a daily allowance, so it never counts usual spending.
-    safe: safeToSpend(main, today, base.filter((e) => e.date <= to)),
     /** Balance once everything still pending this month (overdue included) has gone through. */
     pendingThisMonth: pendingUntil(main, today, monthEnd(today), events),
+  }
+})
+
+/** How this month is going: what it should leave you with, and your day-to-day pace. */
+export const getMonthPace = cache(async () => {
+  const [today, main, inMain, usual, { forecast }] = await Promise.all([getToday(), getMainBalance(), getMainAccountIds(), getUsual(), getForecast(90)])
+  const monthTxns = await getPostedBetween(monthStart(today), monthEnd(today))
+  return {
+    ...monthPace({ today, main, monthTxns, inMain, usualPerDay: usual.perDay, projectedEnd: forecast.endOfMonth }),
+    usualPerDay: usual.perDay,
+    usualIncluded: usual.include,
   }
 })
 
