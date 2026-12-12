@@ -397,14 +397,29 @@ export const getForecast = cache(async (horizonDays = 90) => {
   }
 })
 
+/** Fewest days of history the This month card will estimate a pace from. */
+const PACE_MIN_DAYS = 5
+
 /** How this month is going: what it should leave you with, and your day-to-day pace. */
 export const getMonthPace = cache(async () => {
   const [today, main, inMain, usual, { forecast }] = await Promise.all([getToday(), getMainBalance(), getMainAccountIds(), getUsual(), getForecast(90)])
   const monthTxns = await getPostedBetween(monthStart(today), monthEnd(today))
+  // With under two weeks of history there's no "usual" yet; the card still
+  // wants a yardstick, so it gets a rough one from the days there are.
+  let basis: "usual" | "estimate" | "none" = usual.perDay > 0 ? "usual" : "none"
+  let perDay = usual.perDay
+  if (!perDay) {
+    const to = addDays(today, -1)
+    const from = addDays(today, -USUAL_LOOKBACK_DAYS)
+    const rough = usualDailySpend(await getPostedBetween(from, to), from, to, inMain, PACE_MIN_DAYS)
+    if (rough.perDay > 0) [perDay, basis] = [rough.perDay, "estimate"]
+  }
   return {
-    ...monthPace({ today, main, monthTxns, inMain, usualPerDay: usual.perDay, projectedEnd: forecast.endOfMonth }),
-    usualPerDay: usual.perDay,
+    ...monthPace({ today, main, monthTxns, inMain, usualPerDay: perDay, projectedEnd: forecast.endOfMonth }),
+    usualPerDay: perDay,
     usualIncluded: usual.include,
+    basis,
+    historyDays: usual.days,
   }
 })
 

@@ -62,3 +62,16 @@ describe("usualEvents", () => {
     expect(usualEvents(0, "2026-12-12", "2026-12-20")).toEqual([])
   })
 })
+
+describe("usualDailySpend with a shorter minimum", () => {
+  it("gives a rough figure from a few days of history", () => {
+    const txns = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"].map((date) => ({
+      type: "expense", status: "posted", amount: 40000, accountId: 1, date, recurringRuleId: null, consumableId: null,
+    }))
+    const from = "2026-09-13", to = "2026-12-11"
+    expect(usualDailySpend(txns, from, to, new Set([1])).perDay).toBe(0)
+    const rough = usualDailySpend(txns, from, to, new Set([1]), 3)
+    expect(rough.days).toBe(4)
+    expect(rough.perDay).toBe(40000)
+  })
+})

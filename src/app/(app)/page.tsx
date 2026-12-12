@@ -10,7 +10,6 @@ import { TxnList } from "@/components/txn-list"
 import { Skeleton } from "@/components/ui/skeleton"
 import { addDays, formatDay, formatMonth, monthEnd } from "@/lib/dates"
 import { getAccounts, getCategories, getConsumableCards, getForecast, getMonthPace, getMonthSummary, getPostedBetween, getUpcoming } from "@/lib/data"
-import type { MonthPace } from "@/lib/month-pace"
 import { dailyNet } from "@/lib/insights"
 import { formatINR } from "@/lib/money"
 import { cn } from "@/lib/utils"
@@ -250,7 +249,7 @@ async function Dashboard() {
  * What this month should leave you with, and how your day-to-day spending
  * compares with your own usual pace.
  */
-function MonthCard({ pace, today }: { pace: MonthPace & { usualPerDay: number; usualIncluded: boolean }; today: string }) {
+function MonthCard({ pace, today }: { pace: Awaited<ReturnType<typeof getMonthPace>>; today: string }) {
   const saving = pace.saving >= 0
   const hasUsual = pace.usualPerDay > 0
   const diff = pace.everydaySoFar - pace.everydayExpected
@@ -271,44 +270,64 @@ function MonthCard({ pace, today }: { pace: MonthPace & { usualPerDay: number; u
       <p className="mt-2 text-[13px] leading-relaxed text-pencil">
         You started {formatMonth(today.slice(0, 7), true).split(" ")[0]} with <Amount value={pace.startBalance} tone="muted" className="text-foreground" /> and
         should end it around <Amount value={pace.projectedEnd} tone="muted" className="text-foreground" />
-        {pace.usualIncluded || !hasUsual ? ", counting bills, plans and your usual spending." : ", counting bills and plans but not day-to-day spending."}
+        {pace.basis === "usual" && pace.usualIncluded ? ", counting bills, plans and your usual spending." : ", counting bills and plans but not day-to-day spending."}
       </p>
 
-      {hasUsual && (
-        <div className="mt-4 border-t border-rule pt-3">
-          <p className="flex items-baseline justify-between gap-3 text-[13px]">
-            <span className="text-pencil">Day-to-day spending</span>
-            <span>
-              <Amount value={pace.everydaySoFar} /> <span className="text-pencil">of usual</span> <Amount value={pace.everydayMonth} tone="muted" />
-            </span>
-          </p>
-          <div className="relative mt-2 h-1.5 rounded-full bg-secondary" aria-hidden>
-            <div
-              className={over ? "h-full rounded-full bg-debit" : "h-full rounded-full bg-credit"}
-              style={{ width: `${Math.min(100, (pace.everydaySoFar / scale) * 100)}%` }}
-            />
-            <span
-              className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-foreground"
-              style={{ left: `${Math.min(100, (pace.everydayExpected / scale) * 100)}%` }}
-              title="Where your usual pace puts you today"
-            />
-          </div>
+      <div className="mt-4 border-t border-rule pt-3">
+        <p className="flex items-baseline justify-between gap-3 text-[13px]">
+          <span className="text-pencil">Day-to-day spending</span>
+          <span>
+            <Amount value={pace.everydaySoFar} />
+            {hasUsual && (
+              <>
+                {" "}
+                <span className="text-pencil">of {pace.basis === "estimate" ? "about" : "usual"}</span> <Amount value={pace.everydayMonth} tone="muted" />
+              </>
+            )}
+          </span>
+        </p>
+        {hasUsual ? (
+          <>
+            <div className="relative mt-2 h-1.5 rounded-full bg-secondary" aria-hidden>
+              <div
+                className={over ? "h-full rounded-full bg-debit" : "h-full rounded-full bg-credit"}
+                style={{ width: `${Math.max(pace.everydaySoFar > 0 ? 1.5 : 0, Math.min(100, (pace.everydaySoFar / scale) * 100))}%` }}
+              />
+              <span
+                className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-foreground"
+                style={{ left: `${Math.min(100, (pace.everydayExpected / scale) * 100)}%` }}
+                title="Where your usual pace puts you today"
+              />
+            </div>
+            <p className="mt-2 text-[13px] leading-relaxed text-pencil">
+              <span className={over ? "text-debit" : "text-credit"}>
+                <Masked>{formatINR(Math.abs(diff))}</Masked> {over ? "over" : "under"}
+              </span>{" "}
+              your {pace.basis === "estimate" ? "pace so far" : "usual pace"} for today.{" "}
+              {pace.daysLeft > 0 &&
+                (pace.perDayToStayUsual > 0 ? (
+                  <>
+                    Keep to <Amount value={pace.perDayToStayUsual} className="text-foreground" /> a day for the {pace.daysLeft} days left to finish on{" "}
+                    {pace.basis === "estimate" ? "that pace" : "your usual"}.
+                  </>
+                ) : (
+                  <>You&rsquo;ve already spent {pace.basis === "estimate" ? "a month at that pace" : "your usual for the month"}.</>
+                ))}
+            </p>
+            {pace.basis === "estimate" && (
+              <p className="mt-1 text-[12px] text-pencil/70">
+                Rough pace from your first {pace.historyDays} days of entries. It settles once you have two weeks.
+              </p>
+            )}
+          </>
+        ) : (
           <p className="mt-2 text-[13px] leading-relaxed text-pencil">
-            <span className={over ? "text-debit" : "text-credit"}>
-              <Masked>{formatINR(Math.abs(diff))}</Masked> {over ? "over" : "under"}
-            </span>{" "}
-            your usual pace for today.{" "}
-            {pace.daysLeft > 0 &&
-              (pace.perDayToStayUsual > 0 ? (
-                <>
-                  Keep to <Amount value={pace.perDayToStayUsual} className="text-foreground" /> a day for the {pace.daysLeft} days left to finish on your usual.
-                </>
-              ) : (
-                <>You&rsquo;ve already spent your usual for the month.</>
-              ))}
+            {pace.historyDays < 5
+              ? "Add a few more days of entries and this turns into a bar showing how you're pacing against your usual spending."
+              : "No day-to-day spending from your main accounts in the last 90 days to measure a pace against. Bills, restocks and accounts not in Main aren't counted here."}
           </p>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }

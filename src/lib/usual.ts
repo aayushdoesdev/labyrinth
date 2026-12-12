@@ -27,16 +27,17 @@ type Txn = { type: string; status: string; amount: number; accountId: number; da
  * priciest 5% of days. Days with no spending count as ₹0.
  *
  * `from`–`to` is the window to average over (inclusive). If your history starts
- * later than `from`, the window starts at your first entry.
+ * later than `from`, the window starts at your first entry. With fewer than
+ * `minDays` days of history it returns 0.
  */
-export function usualDailySpend(txns: Txn[], from: Day, to: Day, inMain: Set<number>): UsualSpend {
+export function usualDailySpend(txns: Txn[], from: Day, to: Day, inMain: Set<number>, minDays = MIN_DAYS): UsualSpend {
   const counted = txns.filter(
     (t) => t.type === "expense" && t.status === "posted" && inMain.has(t.accountId) && t.recurringRuleId == null && t.consumableId == null
   )
   const first = txns.reduce<Day | null>((min, t) => (t.status === "posted" && (!min || t.date < min) ? t.date : min), null)
   const start = first && first > from ? first : from
   const days = daysBetween(start, to) + 1
-  if (!first || days < MIN_DAYS) return { perDay: 0, days: Math.max(0, days) }
+  if (!first || days < minDays) return { perDay: 0, days: Math.max(0, days) }
 
   const byDay = new Map<Day, number>()
   for (const t of counted) if (t.date >= start && t.date <= to) byDay.set(t.date, (byDay.get(t.date) ?? 0) + t.amount)
