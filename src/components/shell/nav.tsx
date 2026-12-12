@@ -6,6 +6,7 @@ import {
   BookOpenTextIcon,
   CalendarDotsIcon,
   ChartBarIcon,
+  ChartLineUpIcon,
   GearSixIcon,
   HouseSimpleIcon,
   LockSimpleIcon,
@@ -26,6 +27,7 @@ const links = [
   { href: "/activity", label: "Passbook", icon: BookOpenTextIcon },
   { href: "/calendar", label: "Calendar", icon: CalendarDotsIcon },
   { href: "/plan", label: "Plan", icon: RepeatIcon },
+  { href: "/outlook", label: "Outlook", icon: ChartLineUpIcon },
   { href: "/insights", label: "Insights", icon: ChartBarIcon },
   { href: "/accounts", label: "Accounts", icon: WalletIcon },
   { href: "/settings", label: "Settings", icon: GearSixIcon },
@@ -111,6 +113,11 @@ export function TopBar() {
             <DotsThreeOutlineIcon className="size-5" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem asChild>
+              <Link href="/insights">
+                <ChartBarIcon /> Insights
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuItem asChild>
               <Link href="/accounts">
                 <WalletIcon /> Accounts

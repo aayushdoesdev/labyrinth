@@ -19,7 +19,8 @@ export async function run<S extends z.ZodType, T>(
   input: unknown,
   fn: (data: z.infer<S>) => Promise<T>
 ): Promise<ActionResult<T>> {
-  await requireSession()
+  // The demo account shows sample data held in memory: there is nothing to save to.
+  if ((await requireSession()) === "demo") return { ok: false, error: "This is the demo, so changes aren't saved." }
   const parsed = schema.safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the form and try again" }
   try {

@@ -25,7 +25,7 @@ export default function HomePage() {
 }
 
 async function Dashboard() {
-  const [{ today, main, forecast, safe }, accounts, month, upcoming, categories, consumables] = await Promise.all([
+  const [{ today, main, forecast, safe, pendingThisMonth: pending }, accounts, month, upcoming, categories, consumables] = await Promise.all([
     getForecast(90),
     getAccounts(),
     getMonthSummary(),
@@ -92,38 +92,57 @@ async function Dashboard() {
 
       {/* ── Right column: safe-to-spend + month ── */}
       <div className="grid grid-cols-2 gap-4 lg:col-span-4 lg:grid-cols-1 lg:gap-5">
-        <Panel className="col-span-2 flex flex-col justify-between p-4 sm:p-5 lg:col-span-1">
-          <p className="text-sm text-pencil">Safe to spend</p>
-          <p className="mt-2">
-            <Amount value={safe.perDay} display className="text-[2.6rem] leading-none font-semibold [font-stretch:85%]" />
-            <span className="ml-1.5 text-pencil">a day</span>
-          </p>
-          <p className="mt-3 text-[13px] leading-relaxed text-pencil">
-            {safe.nextIncome ? (
-              <>
-                for {safe.days} days, until <span className="text-foreground">{safe.nextIncome.label}</span> on{" "}
-                {formatDay(safe.until, { day: "numeric", month: "short" })}.
-              </>
-            ) : (
-              <>for the {safe.days} days left this month.</>
-            )}{" "}
-            {safe.limitedBy ? (
-              <>
-                Kept low so <span className="text-foreground">{safe.limitedBy.label}</span> on{" "}
-                {formatDay(safe.limitedBy.date, { day: "numeric", month: "short" })} is covered before more money comes in.
-              </>
-            ) : (
-              safe.committed > 0 && (
+        <Panel className="col-span-2 flex flex-col justify-between overflow-hidden lg:col-span-1">
+          <div className="p-4 sm:p-5">
+            <p className="text-sm text-pencil">Safe to spend</p>
+            <p className="mt-2">
+              <Amount value={safe.perDay} display className="text-[2.6rem] leading-none font-semibold [font-stretch:85%]" />
+              <span className="ml-1.5 text-pencil">a day</span>
+            </p>
+            <p className="mt-3 text-[13px] leading-relaxed text-pencil">
+              {safe.nextIncome ? (
                 <>
-                  <Amount value={safe.committed} tone="muted" className="text-foreground" /> is already set aside for bills before then.
+                  for {safe.days} days, until <span className="text-foreground">{safe.nextIncome.label}</span> on{" "}
+                  {formatDay(safe.until, { day: "numeric", month: "short" })}.
                 </>
-              )
-            )}
-          </p>
+              ) : (
+                <>for the {safe.days} days left this month.</>
+              )}{" "}
+              {safe.limitedBy ? (
+                <>
+                  Kept low so <span className="text-foreground">{safe.limitedBy.label}</span> on{" "}
+                  {formatDay(safe.limitedBy.date, { day: "numeric", month: "short" })} is covered before more money comes in.
+                </>
+              ) : (
+                safe.committed > 0 && (
+                  <>
+                    <Amount value={safe.committed} tone="muted" className="text-foreground" /> is already set aside for bills before then.
+                  </>
+                )
+              )}
+            </p>
+          </div>
+          <Link
+            href="/outlook"
+            className="group flex items-center justify-between gap-3 border-t border-rule px-4 py-3 text-[13px] text-pencil transition-colors hover:text-foreground sm:px-5"
+          >
+            <span>
+              After everything due this month{" "}
+              <Amount value={pending.projected} tone={pending.projected < 0 ? "expense" : "neutral"} className="ml-1 text-[15px]" />
+            </span>
+            <span className="flex shrink-0 items-center gap-0.5 group-hover:text-foreground">
+              Outlook <CaretRightIcon className="size-3.5" />
+            </span>
+          </Link>
         </Panel>
         <Panel className="p-4 sm:p-5">
           <p className="text-sm text-pencil">In this month</p>
           <Amount value={month.income} tone="income" className="mt-2 block text-xl sm:text-2xl" />
+          {pending.incoming > 0 && (
+            <p className="mt-1.5 text-[13px] text-pencil">
+              <Amount value={pending.incoming} tone="income" sign="always" /> still expected
+            </p>
+          )}
         </Panel>
         <Panel className="p-4 sm:p-5">
           <p className="text-sm text-pencil">Out this month</p>
@@ -132,6 +151,11 @@ async function Dashboard() {
             <p className="mt-1.5 text-[13px] text-pencil">
               <span className={spendDelta > 0 ? "text-debit" : "text-credit"}><Masked>{formatINR(Math.abs(spendDelta))}</Masked></span>{" "}
               {spendDelta > 0 ? "more" : "less"} than last month by today
+            </p>
+          )}
+          {pending.outgoing > 0 && (
+            <p className="mt-1 text-[13px] text-pencil">
+              <Amount value={pending.outgoing} tone="expense" sign="auto" /> still to pay
             </p>
           )}
         </Panel>

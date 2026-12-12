@@ -1,11 +1,13 @@
 import { and, asc, eq, gte, lte } from "drizzle-orm"
 import { db, schema as s } from "@/db"
 import { isDay } from "@/lib/dates"
-import { hasSession } from "@/lib/session"
+import { getSessionRole } from "@/lib/session"
 
 /** CSV of posted entries in a date range: /api/export?from=2026-12-01&to=2026-12-31 */
 export async function GET(request: Request) {
-  if (!(await hasSession())) return new Response("Sign in first", { status: 401 })
+  const role = await getSessionRole()
+  if (!role) return new Response("Sign in first", { status: 401 })
+  if (role === "demo") return new Response("Export isn't available in the demo.", { status: 403 })
   const url = new URL(request.url)
   const from = url.searchParams.get("from") ?? "1900-01-01"
   const to = url.searchParams.get("to") ?? "9999-12-31"

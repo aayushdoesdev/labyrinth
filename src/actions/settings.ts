@@ -3,6 +3,7 @@
 import { eq, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db, schema as s } from "@/db"
+import { ensureGoalsTable } from "@/db/ensure"
 import { run, UserError, zId, zPaise } from "./shared"
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a colour")
@@ -61,6 +62,8 @@ export async function deleteCategory(id: number) {
     await db.update(s.transactions).set({ categoryId: null }).where(eq(s.transactions.categoryId, id))
     await db.update(s.recurringRules).set({ categoryId: null }).where(eq(s.recurringRules.categoryId, id))
     await db.update(s.consumables).set({ categoryId: null }).where(eq(s.consumables.categoryId, id))
+    await ensureGoalsTable()
+    await db.update(s.goals).set({ categoryId: null }).where(eq(s.goals.categoryId, id))
     await db.delete(s.categories).where(eq(s.categories.id, id))
   })
 }
