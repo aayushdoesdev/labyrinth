@@ -11,7 +11,8 @@ import { ConsumableForm, type ConsumableFormValue } from "@/components/plan/cons
 import { RuleForm, type RuleFormValue } from "@/components/plan/rule-form"
 import { useQuickAdd } from "@/components/quick-add/context"
 import { ResponsiveSheet } from "@/components/responsive-sheet"
-import { TxnList, type ListTxn } from "@/components/txn-list"
+import { PlannedList } from "@/components/plan/planned-list"
+import type { ListTxn } from "@/components/txn-list"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -119,7 +120,7 @@ export function PlanBoard({
           </div>
           <Panel className="overflow-hidden">
             {planned.length ? (
-              <TxnList txns={planned} categories={categories} accounts={accounts} today={today} grouped />
+              <PlannedList txns={planned} categories={categories} accounts={accounts} today={today} />
             ) : (
               <EmptyState title="No one-off plans.">Planned items count toward your forecast until you mark them done.</EmptyState>
             )}
