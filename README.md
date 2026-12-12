@@ -33,6 +33,10 @@ Built with Next.js 16, Drizzle ORM on Neon Postgres, shadcn/ui (restyled) and Re
 
 After seeding, open **Accounts** and set each account's current balance. The app works out the opening balance from that.
 
+### Demo account (optional)
+
+To show the app to someone without showing your money, set `DEMO_PIN_HASH` (run `npm run hash-pin -- 0000` with the PIN you want for the demo, and paste the output into `.env.local` and your host's settings). Entering that PIN on the lock screen opens a demo account. It shows about 4 months of sample data that the app builds in memory, dated relative to today. It never reads or writes your database. Visitors can look around every page, but saving is turned off and CSV export is unavailable. A strip at the top of every page says it's the demo. To turn it off, remove the variable. If the demo PIN is the same as yours, your PIN wins.
+
 ### Try it offline (no Neon)
 
 For a throwaway local database, set `DATABASE_URL="pglite:./.pglite"` in `.env.local`, then run:

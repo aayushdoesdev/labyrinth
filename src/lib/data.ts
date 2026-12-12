@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, isNotNull, lte, sql } from "drizzle-orm"
 import { db, schema as s } from "@/db"
 import type { Account, Category, Consumable, RecurringRule, Transaction } from "@/db/schema"
 import { requireSession } from "./session"
+import { buildDemoData } from "./demo-data"
 import { addDays, addMonths, daysBetween, maxDay, monthEnd, monthKey, monthStart, todayIST, type Day } from "./dates"
 import { occurrenceKey, pendingOccurrences, type Occurrence } from "./recurrence"
 import { consumableStatus, projectedRestocks } from "./consumables"
@@ -14,8 +15,29 @@ export type AccountWithBalance = Account & { balance: number }
 
 /* ───────────────────────── base reads ───────────────────────── */
 
+/**
+ * The demo account's sample data (built in memory, never read from or written to
+ * the database), or null for your own account. Also checks the session.
+ */
+const getDemo = cache(async () => ((await requireSession()) === "demo" ? buildDemoData(todayIST()) : null))
+
+/** Whether this session is the demo account. */
+export const getIsDemo = cache(async (): Promise<boolean> => (await requireSession()) === "demo")
+
+const byDateDesc = (a: Transaction, b: Transaction) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id)
+
 export const getAccounts = cache(async (): Promise<AccountWithBalance[]> => {
-  await requireSession()
+  const demo = await getDemo()
+  if (demo) {
+    const delta = new Map<number, number>()
+    const bump = (id: number, n: number) => delta.set(id, (delta.get(id) ?? 0) + n)
+    for (const t of demo.transactions) {
+      if (t.status !== "posted") continue
+      bump(t.accountId, t.type === "income" ? t.amount : -t.amount)
+      if (t.type === "transfer" && t.toAccountId != null) bump(t.toAccountId, t.amount)
+    }
+    return demo.accounts.map((a) => ({ ...a, balance: a.openingBalance + (delta.get(a.id) ?? 0) }))
+  }
   const rows = await db.select().from(s.accounts).orderBy(asc(s.accounts.sortOrder), asc(s.accounts.id))
   const flows = await db.execute<{ account_id: number; delta: string }>(sql`
     select account_id, sum(delta)::bigint as delta from (
@@ -32,12 +54,18 @@ export const getAccounts = cache(async (): Promise<AccountWithBalance[]> => {
 })
 
 export const getCategories = cache(async (): Promise<Category[]> => {
-  await requireSession()
+  const demo = await getDemo()
+  if (demo) return demo.categories
   return db.select().from(s.categories).orderBy(asc(s.categories.kind), asc(s.categories.sortOrder), asc(s.categories.id))
 })
 
 export const getRules = cache(async (): Promise<(RecurringRule & { paidInApp: number })[]> => {
-  await requireSession()
+  const demo = await getDemo()
+  if (demo) {
+    return [...demo.rules]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((r) => ({ ...r, paidInApp: demo.transactions.filter((t) => t.recurringRuleId === r.id && t.status === "posted").length }))
+  }
   const rules = await db.select().from(s.recurringRules).orderBy(asc(s.recurringRules.name))
   const paid = await db
     .select({ ruleId: s.transactions.recurringRuleId, n: sql<number>`count(*)::int` })
@@ -49,13 +77,20 @@ export const getRules = cache(async (): Promise<(RecurringRule & { paidInApp: nu
 })
 
 export const getConsumables = cache(async (): Promise<Consumable[]> => {
-  await requireSession()
+  const demo = await getDemo()
+  if (demo) return demo.consumables
   return db.select().from(s.consumables).orderBy(asc(s.consumables.name))
 })
 
 /** Keys of recurring occurrences that are already recorded or skipped. */
 const getDoneOccurrences = cache(async (): Promise<Set<string>> => {
-  await requireSession()
+  const demo = await getDemo()
+  if (demo) {
+    const set = new Set<string>()
+    for (const t of demo.transactions) if (t.recurringRuleId && t.occurrenceDate) set.add(occurrenceKey(t.recurringRuleId, t.occurrenceDate))
+    for (const k of demo.skips) set.add(occurrenceKey(k.ruleId, k.occurrenceDate))
+    return set
+  }
   const recorded = await db
     .select({ ruleId: s.transactions.recurringRuleId, date: s.transactions.occurrenceDate })
     .from(s.transactions)
@@ -67,13 +102,15 @@ const getDoneOccurrences = cache(async (): Promise<Set<string>> => {
 })
 
 export const getPlanned = cache(async (): Promise<Transaction[]> => {
-  await requireSession()
+  const demo = await getDemo()
+  if (demo) return demo.transactions.filter((t) => t.status === "planned").sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
   return db.select().from(s.transactions).where(eq(s.transactions.status, "planned")).orderBy(asc(s.transactions.date))
 })
 
 /** Posted transactions between two days (inclusive), newest first. */
 export const getPostedBetween = cache(async (from: Day, to: Day): Promise<Transaction[]> => {
-  await requireSession()
+  const demo = await getDemo()
+  if (demo) return demo.transactions.filter((t) => t.status === "posted" && t.date >= from && t.date <= to).sort(byDateDesc)
   return db
     .select()
     .from(s.transactions)
