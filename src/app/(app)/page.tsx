@@ -25,7 +25,7 @@ export default function HomePage() {
 }
 
 async function Dashboard() {
-  const [{ today, main, forecast, safe }, accounts, month, upcoming, categories, consumables] = await Promise.all([
+  const [{ today, main, forecast, safe, pendingThisMonth: pending }, accounts, month, upcoming, categories, consumables] = await Promise.all([
     getForecast(90),
     getAccounts(),
     getMonthSummary(),
@@ -124,6 +124,11 @@ async function Dashboard() {
         <Panel className="p-4 sm:p-5">
           <p className="text-sm text-pencil">In this month</p>
           <Amount value={month.income} tone="income" className="mt-2 block text-xl sm:text-2xl" />
+          {pending.incoming > 0 && (
+            <p className="mt-1.5 text-[13px] text-pencil">
+              <Amount value={pending.incoming} tone="income" sign="always" /> still expected
+            </p>
+          )}
         </Panel>
         <Panel className="p-4 sm:p-5">
           <p className="text-sm text-pencil">Out this month</p>
@@ -134,7 +139,24 @@ async function Dashboard() {
               {spendDelta > 0 ? "more" : "less"} than last month by today
             </p>
           )}
+          {pending.outgoing > 0 && (
+            <p className="mt-1 text-[13px] text-pencil">
+              <Amount value={pending.outgoing} tone="expense" sign="auto" /> still to pay
+            </p>
+          )}
         </Panel>
+        <Link
+          href="/outlook"
+          className="group col-span-2 flex items-center justify-between gap-3 rounded-lg border border-rule bg-leaf p-4 transition-colors hover:border-pencil sm:p-5 lg:col-span-1"
+        >
+          <span>
+            <span className="block text-sm text-pencil">Projected, after everything due this month</span>
+            <Amount value={pending.projected} tone={pending.projected < 0 ? "expense" : "neutral"} className="mt-2 block text-xl sm:text-2xl" />
+          </span>
+          <span className="flex shrink-0 items-center gap-0.5 text-sm text-pencil group-hover:text-foreground">
+            6 months <CaretRightIcon className="size-3.5" />
+          </span>
+        </Link>
       </div>
 
       {/* ── Accounts ── */}

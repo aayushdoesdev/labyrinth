@@ -4,10 +4,11 @@ import { and, asc, desc, eq, gte, isNotNull, lte, sql } from "drizzle-orm"
 import { db, schema as s } from "@/db"
 import type { Account, Category, Consumable, RecurringRule, Transaction } from "@/db/schema"
 import { requireSession } from "./session"
-import { addDays, addMonths, maxDay, monthKey, monthStart, todayIST, type Day } from "./dates"
+import { addDays, addMonths, daysBetween, maxDay, monthEnd, monthKey, monthStart, todayIST, type Day } from "./dates"
 import { occurrenceKey, pendingOccurrences, type Occurrence } from "./recurrence"
 import { consumableStatus, projectedRestocks } from "./consumables"
 import { buildForecast, safeToSpend, type ForecastEvent } from "./forecast"
+import { monthlyOutlook, pendingUntil } from "./outlook"
 
 export type AccountWithBalance = Account & { balance: number }
 
@@ -198,18 +199,41 @@ export const getMainBalance = cache(async () => {
   return accounts.filter((a) => a.includeInMain && !a.archived).reduce((sum, a) => sum + a.balance, 0)
 })
 
-export const getForecast = cache(async (horizonDays = 90) => {
-  const [today, accounts, upcoming, main] = await Promise.all([getToday(), getAccounts(), getUpcoming(), getMainBalance()])
+/** Expected events as signed effects on the main balance, up to `horizonDays` ahead. */
+const getMainEvents = cache(async (horizonDays: number): Promise<ForecastEvent[]> => {
+  const [accounts, upcoming] = await Promise.all([getAccounts(), getUpcoming(Math.max(120, horizonDays))])
   const inMain = new Set(accounts.filter((a) => a.includeInMain && !a.archived).map((a) => a.id))
-  const events: ForecastEvent[] = upcoming
+  return upcoming
     .map((i) => ({ date: i.date, amount: mainEffect(i, inMain), label: i.name, source: i.source, refId: i.refId }))
     .filter((e) => e.amount !== 0)
+})
+
+export const getForecast = cache(async (horizonDays = 90) => {
+  const [today, main, events] = await Promise.all([getToday(), getMainBalance(), getMainEvents(120)])
   const to = addDays(today, horizonDays)
   return {
     today,
     main,
     forecast: buildForecast(main, today, to, events),
     safe: safeToSpend(main, today, events.filter((e) => e.date <= to)),
+    /** Balance once everything still pending this month (overdue included) has gone through. */
+    pendingThisMonth: pendingUntil(main, today, monthEnd(today), events),
+  }
+})
+
+/** The month-by-month view: this month plus the next `months - 1` whole months. */
+export const getOutlook = cache(async (months = 6) => {
+  const today = await getToday()
+  const to = monthEnd(addMonths(monthStart(today), months - 1))
+  const [main, events] = await Promise.all([getMainBalance(), getMainEvents(daysBetween(today, to))])
+  const forecast = buildForecast(main, today, to, events)
+  return {
+    today,
+    main,
+    to,
+    forecast,
+    months: monthlyOutlook(main, forecast.series),
+    pendingThisMonth: pendingUntil(main, today, monthEnd(today), events),
   }
 })
 
