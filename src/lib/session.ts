@@ -14,20 +14,21 @@ async function matchesHash(pin: string, stored: string): Promise<boolean> {
   return actual.length === expected.length && timingSafeEqual(actual, expected)
 }
 
-/** The demo account is on when DEMO_PIN_HASH is set. */
-export function demoEnabled(): boolean {
-  return Boolean(process.env.DEMO_PIN_HASH?.includes("."))
-}
+/**
+ * The demo account's PIN. It only opens built-in sample data (never your
+ * database), so it lives in the code. Set DEMO_PIN_HASH to use a different PIN.
+ */
+export const DEMO_PIN = "0000"
 
-/** Which account a PIN opens: yours (APP_PIN_HASH), the demo (DEMO_PIN_HASH), or none. */
+/** Which account a PIN opens: yours (APP_PIN_HASH), the demo (DEMO_PIN), or none. Yours wins if they match. */
 export async function roleForPin(pin: string): Promise<SessionRole | null> {
   const stored = process.env.APP_PIN_HASH
   if (!stored || !stored.includes(".")) {
     throw new Error("APP_PIN_HASH is not set. Run `npm run hash-pin -- <your pin>` and put the result in .env.local.")
   }
   if (await matchesHash(pin, stored)) return "owner"
-  const demo = process.env.DEMO_PIN_HASH
-  if (demoEnabled() && (await matchesHash(pin, demo!))) return "demo"
+  const demoHash = process.env.DEMO_PIN_HASH
+  if (demoHash?.includes(".") ? await matchesHash(pin, demoHash) : pin === DEMO_PIN) return "demo"
   return null
 }
 
@@ -46,13 +47,9 @@ export async function endSession() {
   ;(await cookies()).delete(SESSION_COOKIE)
 }
 
-/**
- * The signed-in role, or null. A demo session stops working as soon as
- * DEMO_PIN_HASH is removed.
- */
+/** The signed-in role, or null. */
 export async function getSessionRole(): Promise<SessionRole | null> {
   const role = await verifySessionToken((await cookies()).get(SESSION_COOKIE)?.value)
-  if (role === "demo" && !demoEnabled()) return null
   return role
 }
 
