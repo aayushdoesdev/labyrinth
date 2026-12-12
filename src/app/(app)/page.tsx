@@ -9,7 +9,8 @@ import { DueList } from "@/components/plan/due-list"
 import { TxnList } from "@/components/txn-list"
 import { Skeleton } from "@/components/ui/skeleton"
 import { addDays, formatDay, formatMonth, monthEnd } from "@/lib/dates"
-import { getAccounts, getCategories, getConsumableCards, getForecast, getMonthSummary, getPostedBetween, getUpcoming } from "@/lib/data"
+import { getAccounts, getCategories, getConsumableCards, getForecast, getMonthPace, getMonthSummary, getPostedBetween, getUpcoming } from "@/lib/data"
+import type { MonthPace } from "@/lib/month-pace"
 import { dailyNet } from "@/lib/insights"
 import { formatINR } from "@/lib/money"
 import { cn } from "@/lib/utils"
@@ -25,13 +26,14 @@ export default function HomePage() {
 }
 
 async function Dashboard() {
-  const [{ today, main, forecast, safe, pendingThisMonth: pending }, accounts, month, upcoming, categories, consumables] = await Promise.all([
+  const [{ today, main, forecast, pendingThisMonth: pending }, accounts, month, upcoming, categories, consumables, pace] = await Promise.all([
     getForecast(90),
     getAccounts(),
     getMonthSummary(),
     getUpcoming(),
     getCategories(),
     getConsumableCards(),
+    getMonthPace(),
   ])
   const recent = await getPostedBetween(addDays(today, -45), today)
   const due = upcoming.filter((i) => i.overdue || i.date <= addDays(today, 14))
@@ -90,38 +92,10 @@ async function Dashboard() {
         </dl>
       </Panel>
 
-      {/* ── Right column: safe-to-spend + month ── */}
+      {/* ── Right column: this month + in and out ── */}
       <div className="grid grid-cols-2 gap-4 lg:col-span-4 lg:grid-cols-1 lg:gap-5">
         <Panel className="col-span-2 flex flex-col justify-between overflow-hidden lg:col-span-1">
-          <div className="p-4 sm:p-5">
-            <p className="text-sm text-pencil">Safe to spend</p>
-            <p className="mt-2">
-              <Amount value={safe.perDay} display className="text-[2.6rem] leading-none font-semibold [font-stretch:85%]" />
-              <span className="ml-1.5 text-pencil">a day</span>
-            </p>
-            <p className="mt-3 text-[13px] leading-relaxed text-pencil">
-              {safe.nextIncome ? (
-                <>
-                  for {safe.days} days, until <span className="text-foreground">{safe.nextIncome.label}</span> on{" "}
-                  {formatDay(safe.until, { day: "numeric", month: "short" })}.
-                </>
-              ) : (
-                <>for the {safe.days} days left this month.</>
-              )}{" "}
-              {safe.limitedBy ? (
-                <>
-                  Kept low so <span className="text-foreground">{safe.limitedBy.label}</span> on{" "}
-                  {formatDay(safe.limitedBy.date, { day: "numeric", month: "short" })} is covered before more money comes in.
-                </>
-              ) : (
-                safe.committed > 0 && (
-                  <>
-                    <Amount value={safe.committed} tone="muted" className="text-foreground" /> is already set aside for bills before then.
-                  </>
-                )
-              )}
-            </p>
-          </div>
+          <MonthCard pace={pace} today={today} />
           <Link
             href="/outlook"
             className="group flex items-center justify-between gap-3 border-t border-rule px-4 py-3 text-[13px] text-pencil transition-colors hover:text-foreground sm:px-5"
@@ -268,6 +242,73 @@ async function Dashboard() {
           <EmptyState title="No entries yet.">Use the + button to add your first expense or income.</EmptyState>
         )}
       </Panel>
+    </div>
+  )
+}
+
+/**
+ * What this month should leave you with, and how your day-to-day spending
+ * compares with your own usual pace.
+ */
+function MonthCard({ pace, today }: { pace: MonthPace & { usualPerDay: number; usualIncluded: boolean }; today: string }) {
+  const saving = pace.saving >= 0
+  const hasUsual = pace.usualPerDay > 0
+  const diff = pace.everydaySoFar - pace.everydayExpected
+  const over = diff > 0
+  const scale = Math.max(pace.everydayMonth, pace.everydaySoFar, 1)
+  return (
+    <div className="p-4 sm:p-5">
+      <p className="text-sm text-pencil">This month</p>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+        <Amount
+          value={Math.abs(pace.saving)}
+          display
+          tone={saving ? "neutral" : "expense"}
+          className="text-[2.6rem] leading-none font-semibold [font-stretch:85%]"
+        />
+        <span className={saving ? "text-pencil" : "text-debit"}>{saving ? "on track to save" : "more out than in"}</span>
+      </p>
+      <p className="mt-2 text-[13px] leading-relaxed text-pencil">
+        You started {formatMonth(today.slice(0, 7), true).split(" ")[0]} with <Amount value={pace.startBalance} tone="muted" className="text-foreground" /> and
+        should end it around <Amount value={pace.projectedEnd} tone="muted" className="text-foreground" />
+        {pace.usualIncluded || !hasUsual ? ", counting bills, plans and your usual spending." : ", counting bills and plans but not day-to-day spending."}
+      </p>
+
+      {hasUsual && (
+        <div className="mt-4 border-t border-rule pt-3">
+          <p className="flex items-baseline justify-between gap-3 text-[13px]">
+            <span className="text-pencil">Day-to-day spending</span>
+            <span>
+              <Amount value={pace.everydaySoFar} /> <span className="text-pencil">of usual</span> <Amount value={pace.everydayMonth} tone="muted" />
+            </span>
+          </p>
+          <div className="relative mt-2 h-1.5 rounded-full bg-secondary" aria-hidden>
+            <div
+              className={over ? "h-full rounded-full bg-debit" : "h-full rounded-full bg-credit"}
+              style={{ width: `${Math.min(100, (pace.everydaySoFar / scale) * 100)}%` }}
+            />
+            <span
+              className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-foreground"
+              style={{ left: `${Math.min(100, (pace.everydayExpected / scale) * 100)}%` }}
+              title="Where your usual pace puts you today"
+            />
+          </div>
+          <p className="mt-2 text-[13px] leading-relaxed text-pencil">
+            <span className={over ? "text-debit" : "text-credit"}>
+              <Masked>{formatINR(Math.abs(diff))}</Masked> {over ? "over" : "under"}
+            </span>{" "}
+            your usual pace for today.{" "}
+            {pace.daysLeft > 0 &&
+              (pace.perDayToStayUsual > 0 ? (
+                <>
+                  Keep to <Amount value={pace.perDayToStayUsual} className="text-foreground" /> a day for the {pace.daysLeft} days left to finish on your usual.
+                </>
+              ) : (
+                <>You&rsquo;ve already spent your usual for the month.</>
+              ))}
+          </p>
+        </div>
+      )}
     </div>
   )
 }

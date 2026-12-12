@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { isDay } from "@/lib/dates"
 import { requireSession } from "@/lib/session"
+import { invalidateShared } from "@/lib/shared-cache"
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 
@@ -24,7 +25,7 @@ export async function run<S extends z.ZodType, T>(
   const parsed = schema.safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the form and try again" }
   try {
-    const data = await fn(parsed.data)
+    const data = await fn(parsed.data).finally(invalidateShared)
     revalidatePath("/", "layout")
     return { ok: true, data }
   } catch (err) {
